@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1",
   "protocol": "Suzume Node Protocol",
-  "protocol_version": "0.1",
+  "protocol_version": "0.2",
   "namespace_rules": {
     "prefixes": {
       "std": "Official stable standard (strict compatibility rules)",
@@ -12,7 +12,7 @@
     "allowed_characters": "lowercase a-z, 0-9, dot, underscore, hyphen",
     "no_empty_segments": true,
     "max_length": 128,
-    "x_min_segments": 3,
+    "x_min_segments": 4,
     "reserved": [
       "x.local.* — local testing only; MUST NOT be distributed publicly"
     ]
@@ -39,11 +39,13 @@
         },
         "width": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Width in coord_space units (>= 0)."
         },
         "height": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Height in coord_space units (>= 0)."
         }
       },
       "required": [
@@ -51,7 +53,8 @@
         "y",
         "width",
         "height"
-      ]
+      ],
+      "description": "Rectangle {x,y,width,height} with integer coordinates in the capture's coord_space (physical pixels unless the capture reports logical_points, dp or framebuffer). x,y is the top-left corner. For desktop spaces x/y are absolute virtual-desktop coordinates (the primary monitor's top-left is (0,0); monitors left of or above it have negative coordinates)."
     },
     "point": {
       "type": "object",
@@ -66,7 +69,8 @@
       "required": [
         "x",
         "y"
-      ]
+      ],
+      "description": "Point {x,y} in a coord_space (integer coordinates; absolute for screen captures)."
     },
     "path_ref": {
       "type": "object",
@@ -198,10 +202,12 @@
               "default": "left"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1)."
             }
           },
           "required": [
@@ -214,7 +220,8 @@
             "y": [
               "x"
             ]
-          }
+          },
+          "description": "Click with button at x,y. When x,y are omitted (and no element_id is supplied) the click happens at the current pointer position. When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
         },
         {
           "type": "object",
@@ -223,17 +230,26 @@
               "const": "move"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1)."
             }
           },
           "required": [
-            "kind",
-            "x",
-            "y"
-          ]
+            "kind"
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          },
+          "description": "Move the pointer to x,y. Without element_id both x and y are REQUIRED (schema; TRN101 otherwise); with element_id either or both may be omitted and default to the element center."
         },
         {
           "type": "object",
@@ -244,18 +260,22 @@
             "delta_x": {
               "type": "integer",
               "minimum": -100,
-              "maximum": 100
+              "maximum": 100,
+              "description": "Horizontal scroll amount in wheel notches (-100..100). Positive scrolls right, negative scrolls left."
             },
             "delta_y": {
               "type": "integer",
               "minimum": -100,
-              "maximum": 100
+              "maximum": 100,
+              "description": "Vertical scroll amount in wheel notches (-100..100). Positive scrolls down (wheel toward the user), negative scrolls up. 1 unit = one wheel notch (120 WHEEL_DELTA on Windows); the Node MUST preserve sign and magnitude."
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). For scroll, the pointer is first moved here before the wheel is sent."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). For scroll, the pointer is first moved here before the wheel is sent."
             }
           },
           "required": [
@@ -280,7 +300,8 @@
             "y": [
               "x"
             ]
-          }
+          },
+          "description": "Scroll by delta_x/delta_y wheel notches (integers -100..100). Positive delta_y scrolls down (wheel toward the user; the view moves down), negative delta_y scrolls up; positive delta_x scrolls right, negative delta_x scrolls left. If x,y are given the pointer is first moved there and the wheel is sent at that point; if x,y are omitted and element_id is present the element center is used; otherwise scrolling happens at the current pointer position. On platforms without a horizontal wheel the Node emulates horizontal scroll (e.g. Shift+wheel) preserving the sign. A zero delta is a no-op."
         },
         {
           "type": "object",
@@ -289,13 +310,14 @@
               "const": "key"
             },
             "key": {
-              "$ref": "#/$defs/canonical_key_names"
+              "$ref": "#/$defs/key_name"
             }
           },
           "required": [
             "kind",
             "key"
-          ]
+          ],
+          "description": "Press and release one key. key takes exactly one key name from $defs/key_name (canonical_key_names or a documented alias); chord strings such as \"ctrl+c\" are not accepted (invalid request, TRN101) — use key_down/key_up for chords. Unknown or platform-unsupported key names return OPS709."
         },
         {
           "type": "object",
@@ -360,13 +382,13 @@
             "restore_clipboard": {
               "type": "boolean",
               "default": true,
-              "description": "Restore previous clipboard contents after pasting."
+              "description": "Default true: restore the user's previous clipboard contents after pasting. Restoration is attempted on every terminal path (success, error, cancellation, timeout). If the user or another application changed the clipboard in the meantime (compare the OS clipboard sequence number), the Node MUST NOT overwrite the newer content. When the previous clipboard was concealed/sensitive, the Node MUST NOT read or snapshot it; restoration MAY be skipped and concealed content MUST NOT be leaked."
             }
           },
           "required": [
             "kind"
           ],
-          "description": "Paste payload at most 256 KiB (raw/UTF-8 bytes); provide text XOR data_base64. NUL bytes MUST be rejected. Mark injected payload transient/excluded from clipboard history when OS supports it.",
+          "description": "Paste payload at most 256 KiB (raw/UTF-8 bytes); provide text XOR data_base64. charset is valid only with data_base64 and is rejected with text. NUL bytes MUST be rejected. Mark injected payload transient/excluded from clipboard history when OS supports it.",
           "oneOf": [
             {
               "required": [
@@ -399,10 +421,12 @@
               "const": "long_press"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "duration_ms": {
               "type": "integer",
@@ -456,17 +480,26 @@
               "default": "left"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1)."
             }
           },
           "required": [
-            "kind",
-            "x",
-            "y"
-          ]
+            "kind"
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          },
+          "description": "Double-click at x,y. Without element_id both x and y are REQUIRED (schema; TRN101 otherwise); with element_id either or both may be omitted and default to the element center. When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
         },
         {
           "type": "object",
@@ -475,18 +508,26 @@
               "const": "right_click"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1)."
             }
           },
           "required": [
-            "kind",
-            "x",
-            "y"
+            "kind"
           ],
-          "description": "Convenience alias for click with button=\"right\"."
+          "description": "Convenience alias for click with button=\"right\". Without element_id both x and y are REQUIRED (schema; TRN101 otherwise); with element_id either or both may be omitted and default to the element center. When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates).",
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          }
         },
         {
           "type": "object",
@@ -527,10 +568,12 @@
               "default": "left"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             }
           },
           "required": [
@@ -562,10 +605,12 @@
               "default": "left"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             }
           },
           "required": [
@@ -600,16 +645,20 @@
               "default": "left"
             },
             "x1": {
-              "type": "integer"
+              "type": "number",
+              "description": "Drag/swipe start X (same coordinate rules as x)."
             },
             "y1": {
-              "type": "integer"
+              "type": "number",
+              "description": "Drag/swipe start Y (same coordinate rules as y)."
             },
             "x2": {
-              "type": "integer"
+              "type": "number",
+              "description": "Drag/swipe end X (same coordinate rules as x)."
             },
             "y2": {
-              "type": "integer"
+              "type": "number",
+              "description": "Drag/swipe end Y (same coordinate rules as y)."
             },
             "duration_ms": {
               "type": "integer",
@@ -619,12 +668,23 @@
             }
           },
           "required": [
-            "kind",
-            "x1",
-            "y1",
-            "x2",
-            "y2"
-          ]
+            "kind"
+          ],
+          "dependentRequired": {
+            "x1": [
+              "y1"
+            ],
+            "y1": [
+              "x1"
+            ],
+            "x2": [
+              "y2"
+            ],
+            "y2": [
+              "x2"
+            ]
+          },
+          "description": "Drag or swipe from (x1,y1) to (x2,y2) with button. Without element_id all four coordinates are REQUIRED (schema; TRN101 otherwise); with element_id any omitted endpoint coordinate defaults to the element center."
         },
         {
           "type": "object",
@@ -638,10 +698,12 @@
               "default": 1.0
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "duration_ms": {
               "type": "integer",
@@ -671,7 +733,7 @@
             "keys": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/canonical_key_names"
+                "$ref": "#/$defs/key_name"
               },
               "minItems": 1,
               "maxItems": 8,
@@ -682,7 +744,7 @@
             "kind",
             "keys"
           ],
-          "description": "Held keys MUST be released on error, cancellation, or job completion. Use canonical_key_names."
+          "description": "Press and hold keys in the listed order (1..8 names from $defs/key_name; aliases resolve to canonical names). Held keys MUST be released on error, cancellation, or job completion."
         },
         {
           "type": "object",
@@ -693,7 +755,7 @@
             "keys": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/canonical_key_names"
+                "$ref": "#/$defs/key_name"
               },
               "minItems": 1,
               "maxItems": 8,
@@ -704,7 +766,7 @@
             "kind",
             "keys"
           ],
-          "description": "Release keys in reverse order of key_down. Use canonical_key_names."
+          "description": "Release the listed keys in the order given (1..8 names from $defs/key_name; aliases resolve to canonical names). The Node MUST release every key still held on error, cancellation, or job completion."
         },
         {
           "type": "object",
@@ -735,7 +797,7 @@
             "kind",
             "action"
           ],
-          "description": "Unsupported actions on a platform MUST return OPS709 UNSUPPORTED_OPERATION."
+          "description": "Perform a system action. Unsupported actions on the current platform MUST return OPS709 UNSUPPORTED_OPERATION. See the platform support matrix in SPEC §12 (System actions): for example ctrl_alt_del cannot be synthesized on Windows (Secure Attention Sequence) and returns OPS709 on every platform."
         }
       ]
     },
@@ -743,7 +805,7 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 100,
-      "description": "1-100 actions; the combined duration of wait, long_press, drag/swipe, and type_keys delays MUST NOT exceed 60 seconds.",
+      "description": "1-100 actions; the combined duration of wait, long_press, drag/swipe, and type_keys delays MUST NOT exceed 60 seconds. Exceeding the 60 s combined input wait budget rejects the request with TRN101 INVALID_REQUEST (400, scope both — ack rejection or result.error).",
       "items": {
         "$ref": "#/$defs/input_action"
       }
@@ -757,7 +819,8 @@
           "enum": [
             "upload",
             "download"
-          ]
+          ],
+          "description": "Server-perspective transfer direction. \"download\" = the Server downloads (pulls) from the Node, i.e. Node → Server (used by std.fs.read). \"upload\" = the Server uploads (pushes) to the Node, i.e. Server → Node (used by std.fs.write)."
         },
         "size": {
           "type": "integer",
@@ -801,29 +864,34 @@
           "type": "string",
           "enum": [
             "ro",
-            "rw",
-            "append"
-          ]
+            "rw"
+          ],
+          "description": "Mount access mode. ro: read-only; any mutating std.fs.* operation (write, mkdir, move, delete) fails with OPS715. rw: full read/write (create, modify, delete, move within the mount). (The earlier, undefined \"append\" value is removed in this specification; access is ro or rw only.)"
         },
         "allowed_mime": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Optional MIME allow-list for files on this mount (case-insensitive type/subtype patterns with * wildcards, e.g. text/*, image/*, */*; parameters such as charset are ignored). Default when absent: [\"*/*\"] (all types allowed). Enforced on std.fs.write uploads (args.content.mime_type) and std.fs.read downloads; a disallowed type fails with OPS718."
         },
         "backend": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Optional implementation-defined storage backend identifier (e.g. \"local\", \"smb\", \"sftp\", \"virtual\"). Informational for Server UIs only; the Server MUST NOT depend on specific values. Default: \"local\"."
         },
         "max_file_bytes": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Optional maximum size of a single file on this mount in bytes; 0 or absent means no mount-specific limit (discovery content_max_bytes still applies). A std.fs.write that would exceed it and a std.fs.read of a file larger than it fail with OPS719."
         },
         "supports_if_match": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Optional: whether std.fs.write with if_mode=\"if_match\" is supported on this mount. Default: false. When false, if_mode=\"if_match\" fails with OPS718 UNSUPPORTED_PARAMETER."
         },
         "supports_symlinks": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Optional: whether symlinks/junctions exist or may be followed on this mount. Default: false. When false, any access that resolves through a symlink fails with OPS702 and no std.fs.* operation creates symlinks."
         }
       },
       "required": [
@@ -857,14 +925,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "description": "Optional allow-list of operation-name patterns exposed through this target (exact operation name or trailing-* glob, e.g. \"std.fs.*\"). Absent or empty: all operations in the Node manifest are available through the target. A job carrying this target_id may invoke only matching operations; a non-matching job is refused by the Server and rejected by the Node ack with OPS709."
         },
         "mounts": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "description": "Optional list of mount points available through this target; each value MUST equal a mount declared in manifest.mounts[]. Absent or empty: all manifest mounts. A job carrying this target_id may use only these mounts for std.fs.* args."
         }
       },
       "required": [
@@ -924,7 +994,9 @@
           ]
         },
         "overlay": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the actor requires a visible input indicator. Defaults to false. A Server MUST NOT send overlay: true unless the Node declared features[\"std.input.overlay\"] = true (manifest features{}, heartbeat, or std.node.info). When overlay is true and the indicator cannot be shown, the Node fails closed for both std.input.send and std.input.send_screen: OPS706 on a locked/secure desktop, OPS709 when the Node lacks overlay capability (feature absent/false, headless or KVM without overlay)."
         }
       },
       "required": [
@@ -937,7 +1009,8 @@
       "properties": {
         "seq": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "Monotonic event sequence number per job, starting at 1."
         },
         "type": {
           "type": "string",
@@ -946,24 +1019,28 @@
             "progress",
             "model_delta",
             "log"
-          ]
+          ],
+          "description": "Event kind. Fields allowed per type: output (stream, data, encoding, charset, charset_source), progress (current, total, message), log (exactly one of message or data), model_delta (delta, finish_reason)."
         },
         "stream": {
           "type": "string",
           "enum": [
             "stdout",
             "stderr"
-          ]
+          ],
+          "description": "Required when type=\"output\" (stdout or stderr). Ignored and omitted for other types."
         },
         "encoding": {
           "type": "string",
           "enum": [
             "utf8",
             "base64"
-          ]
+          ],
+          "description": "How data is represented for type=\"output\" (and type=\"log\" when data is used): \"utf8\" = data is already-decoded UTF-8 text; \"base64\" = data is base64 of raw bytes in the declared charset. Omitted means \"utf8\". Ignored for model_delta."
         },
         "charset": {
-          "type": "string"
+          "type": "string",
+          "description": "Charset of the raw bytes (encoding=base64) or source charset of the text (encoding=utf8). For output events produced with output_encoding=\"utf-8\" (or a named charset) this is \"utf-8\" with charset_source=\"forced\"."
         },
         "charset_source": {
           "type": "string",
@@ -972,32 +1049,121 @@
             "os_default",
             "detected",
             "forced"
-          ]
+          ],
+          "description": "Origin of charset: declared (declared by the caller or operation args), os_default (Node OS default charset), detected (detected by the Node, e.g. BOM), forced (Node transcoded to the requested output_encoding)."
         },
         "data": {
-          "type": "string"
+          "type": "string",
+          "description": "Payload bytes/text: output text/bytes for type=\"output\"; log text/bytes for type=\"log\" when message is not used. MUST NOT be used on model_delta."
         },
         "delta": {
           "type": "string",
-          "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data on the same event)."
+          "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data or message on the same event; an empty string is allowed, e.g. on a final cancelled event). The concatenation of all delta values in seq order is the generated text reported in result.output.text for std.model.generate (empty string when no delta was emitted)."
         },
         "finish_reason": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "type=\"model_delta\" only: non-empty reason (e.g. stop, length, content_filter, tool_calls, cancelled, error) sent on the final model_delta event of a generation. Absent on intermediate deltas; no further model_delta follows an event carrying finish_reason. For std.model.generate the final job result repeats it as result.output.finish_reason (cancelled on mid-stream cancellation, error on failure)."
         },
         "current": {
-          "type": "number"
+          "type": "number",
+          "description": "type=\"progress\": current progress value, a non-negative number in an operation-defined unit (bytes, items, or percentage points when total is 100). No fixed unit."
         },
         "total": {
-          "type": "number"
+          "type": "number",
+          "description": "type=\"progress\": total value in the same unit as current; omitted or 0 when unknown. When total > 0, current MUST NOT exceed total."
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "type=\"log\": UTF-8 log line (exactly one of message or data MUST be present). type=\"progress\": optional human-readable status text. Not used by output or model_delta."
         }
       },
       "required": [
         "seq",
         "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "output"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "stream",
+              "data"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "log"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "message"
+                ]
+              },
+              {
+                "required": [
+                  "data"
+                ]
+              }
+            ],
+            "not": {
+              "required": [
+                "message",
+                "data"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "model_delta"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "delta"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "data"
+                  ]
+                },
+                {
+                  "required": [
+                    "message"
+                  ]
+                }
+              ]
+            }
+          }
+        }
       ]
     },
     "node_event": {
@@ -1135,16 +1301,126 @@
         "bracket_left",
         "bracket_right",
         "backquote",
-        "control",
-        "super",
-        "win",
-        "cmd",
-        "command",
-        "return",
-        "esc",
-        "del"
+        "numpad0",
+        "numpad1",
+        "numpad2",
+        "numpad3",
+        "numpad4",
+        "numpad5",
+        "numpad6",
+        "numpad7",
+        "numpad8",
+        "numpad9",
+        "numpad_add",
+        "numpad_subtract",
+        "numpad_multiply",
+        "numpad_divide",
+        "numpad_decimal",
+        "numpad_enter",
+        "numlock",
+        "capslock",
+        "scrolllock",
+        "printscreen",
+        "pause",
+        "menu"
       ],
-      "description": "Canonical lowercase key names for key / key_down / key_up: modifiers (ctrl, shift, alt, meta), navigation (enter, escape, tab, backspace, delete, insert, space, up, down, left, right, home, end, page_up, page_down), function keys (f1..f24), alphanumeric (a..z, 0..9), punctuation (minus, equal, comma, period, slash, backslash, semicolon, quote, bracket_left, bracket_right, backquote). Accepted aliases: control->ctrl, super/win/cmd/command->meta, return->enter, esc->escape, del->delete. Unknown key names return OPS709 UNSUPPORTED_OPERATION."
+      "description": "Canonical lowercase key names (canonical set only — aliases are NOT members of this enum). Modifiers (ctrl, shift, alt, meta), navigation (enter, escape, tab, backspace, delete, insert, space, up, down, left, right, home, end, page_up, page_down), function keys (f1..f24), alphanumeric (a..z, 0..9), punctuation (minus, equal, comma, period, slash, backslash, semicolon, quote, bracket_left, bracket_right, backquote), keypad (numpad0..numpad9, numpad_add, numpad_subtract, numpad_multiply, numpad_divide, numpad_decimal, numpad_enter), locks (capslock, numlock, scrolllock) and printscreen, pause, menu. Inputs MAY also use the aliases in $defs/key_name, which are resolved to these canonical names. Unknown key names return OPS709 UNSUPPORTED_OPERATION."
+    },
+    "prefixed_name": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(?:std|dev)\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+$|^x\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+){2,}$",
+      "description": "3-prefix identifier (std.*, dev.*, or x.<reverse-domain>.<action> with >=4 dot-separated segments, e.g. x.dev.google.action)."
+    },
+    "feature_flags": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/prefixed_name"
+      },
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "description": "Boolean capability/feature map. Keys follow the 3-prefix naming rule (std.*, dev.*, x.*; e.g. std.input.overlay). The Node declares the same map in manifest features{} (§7), heartbeat features (§6) and std.node.info features. Standard flag: std.input.overlay = the Node can visibly display the actor.overlay indicator; when it is false or absent the Server MUST NOT send actor.overlay: true, and a Node that receives actor.overlay: true anyway fails closed with OPS709 (or OPS706 on a locked/secure desktop) for both std.input.send and std.input.send_screen."
+    },
+    "node_limits": {
+      "type": "object",
+      "description": "Node-side limits declared by the Node (manifest.limits and heartbeat.limits). All optional; when absent, the discovery limits / protocol default_limits apply.",
+      "properties": {
+        "content_max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum plaintext size of one /content transfer the Node accepts or produces."
+        },
+        "chunk_max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum plaintext bytes per /content chunk the Node accepts."
+        },
+        "frame_max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum live frame size the Node sends or accepts."
+        },
+        "screenshot_max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum encoded screenshot size the Node produces; a larger max_bytes request fails with OPS719."
+        }
+      }
+    },
+    "norm_rect": {
+      "type": "object",
+      "description": "Normalized rectangle with integer members 0..1000 relative to a reference rect (per-axis normalized coordinates).",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    },
+    "key_name": {
+      "description": "Key name accepted by key, key_down and key_up: a canonical name from canonical_key_names or one of the documented aliases: control->ctrl, super/win/cmd/command->meta, return->enter, esc->escape, del->delete, apps->menu. Aliases MUST be resolved to their canonical name. Canonical names are the normative set; this schema keeps the two distinguishable. Chord strings (e.g. \"ctrl+c\") are not accepted.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/canonical_key_names"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "control",
+            "super",
+            "win",
+            "cmd",
+            "command",
+            "return",
+            "esc",
+            "del",
+            "apps"
+          ]
+        }
+      ]
     }
   },
   "operations": [
@@ -1169,7 +1445,9 @@
         "properties": {
           "time": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$",
+            "description": "Node's current time in RFC 3339 UTC (same rfc3339_utc pattern as protocol.json)."
           }
         },
         "required": [
@@ -1187,8 +1465,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": false,
-      "summary": "Return runtime Node environment info (OS, arch, timezone, default_charset, supported_charsets, software).",
-      "summary_ja": "Node の実行環境情報（OS・arch・timezone・既定文字コード・対応文字コード一覧・software）を返す。",
+      "summary": "Return runtime Node environment info (os, arch, hostname, timezone, default_charset, supported_charsets, software) plus runtime capability fields: elevated, session_id, dpi_awareness, capture_backends, features, limits.",
+      "summary_ja": "Node の実行環境情報（os・arch・hostname・timezone・既定文字コード・対応文字コード一覧・software）に加え、実行時の機能項目（elevated・session_id・dpi_awareness・capture_backends・features・limits）を返す。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -1219,6 +1497,39 @@
           },
           "software": {
             "type": "string"
+          },
+          "elevated": {
+            "type": "boolean",
+            "description": "True when the Node process currently runs with elevated/administrator privileges."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Opaque OS session identifier of the desktop session the Node runs in (e.g. Windows session id)."
+          },
+          "dpi_awareness": {
+            "type": "string",
+            "enum": [
+              "per_monitor_v2",
+              "per_monitor",
+              "system",
+              "unaware"
+            ],
+            "description": "Process DPI awareness (Windows/Win32); omitted on platforms without DPI awareness."
+          },
+          "capture_backends": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Capture backends available for std.desktop.screenshot (e.g. wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer)."
+          },
+          "features": {
+            "$ref": "#/$defs/feature_flags",
+            "description": "Node capability flags (e.g. std.input.overlay = actor overlay indicator can be shown)."
+          },
+          "limits": {
+            "$ref": "#/$defs/node_limits",
+            "description": "Node-side limits (e.g. screenshot_max_bytes, content_max_bytes)."
           }
         },
         "required": [
@@ -1237,8 +1548,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Execute a command (command <= 32 KiB, cwd <= 4 KiB, optional elevated, output_encoding: \"raw\" default or IANA charset / \"utf-8\").",
-      "summary_ja": "コマンドを実行する（command 32 KiB 以内、cwd 4 KiB 以内、elevated 任意、output_encoding は既定 \"raw\" または IANA 文字コード / \"utf-8\"）。",
+      "summary": "Execute a command (command <= 32 KiB, cwd <= 4 KiB, optional elevated, output_encoding: \"raw\" default or IANA charset / \"utf-8\"). shell \"auto\" (default) = cmd on Windows, sh on POSIX; \"direct\" runs command as the executable with args[]. shell_used in the output reports the interpreter actually used. Launch failures (including a missing cwd) report OPS717; a process that started and exited non-zero reports OPS708; timeout reports state failed with JOB504.",
+      "summary_ja": "コマンドを実行する（command 32 KiB 以内、cwd 4 KiB 以内、elevated 任意、output_encoding は既定 \"raw\" または IANA 文字コード / \"utf-8\"）。shell \"auto\"（既定）は Windows で cmd、POSIX で sh。\"direct\" は args[] を後続引数として command を直接実行する。出力の shell_used が実際に使ったインタプリタを報告する。起動失敗（cwd 不在を含む）は OPS717、起動後に非ゼロ終了した場合は OPS708、タイムアウトは state failed かつ JOB504 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1251,7 +1562,7 @@
           "cwd": {
             "type": "string",
             "maxLength": 4096,
-            "description": "Working directory (at most 4 KiB of UTF-8)."
+            "description": "Working directory (at most 4 KiB of UTF-8). MUST be an absolute native path; a relative cwd is rejected with OPS701. A cwd that does not exist or is not a directory fails with OPS717 COMMAND_LAUNCH_FAILED."
           },
           "elevated": {
             "type": "boolean",
@@ -1262,7 +1573,7 @@
             "type": "string",
             "default": "raw",
             "pattern": "^([rR][aA][wW]|[uU][tT][fF]-8|[sS][hH][iI][fF][tT]_[jJ][iI][sS]|[wW][iI][nN][dD][oO][wW][sS]-31[jJ]|[cC][pP]932|[mM][sS]932|[eE][uU][cC]-[jJ][pP]|[iI][sS][oO]-2022-[jJ][pP]|[iI][sS][oO]-8859-1|[uU][tT][fF]-16[lL][eE]|[uU][tT][fF]-16[bB][eE]|[aA][sS][cC][iI][iI])$",
-            "description": "\"raw\" preserves bytes losslessly (default); \"utf-8\" opts into UTF-8 transcoding; IANA names are matched case-insensitively and cp932/ms932 normalize to windows-31j. Canonical lowercase values: raw, utf-8, shift_jis, windows-31j, cp932, ms932, euc-jp, iso-2022-jp, iso-8859-1, utf-16le, utf-16be, ascii."
+            "description": "\"raw\" preserves bytes losslessly (default): output events carry encoding=\"base64\" raw bytes with a best-effort charset label. A named charset or \"utf-8\" makes the Node transcode the stream to UTF-8 on complete characters before chunking (multi-byte sequences are never split across events; invalid bytes become U+FFFD), and output events carry encoding=\"utf8\", charset=\"utf-8\", charset_source=\"forced\". IANA names are matched case-insensitively and cp932/ms932 normalize to windows-31j. Canonical lowercase values: raw, utf-8, shift_jis, windows-31j, cp932, ms932, euc-jp, iso-2022-jp, iso-8859-1, utf-16le, utf-16be, ascii."
           },
           "input_encoding": {
             "type": "string",
@@ -1280,30 +1591,33 @@
               "direct"
             ],
             "default": "auto",
-            "description": "Shell interpreter; \"direct\" executes args[] without a shell."
+            "description": "Shell interpreter. Default \"auto\": cmd (cmd.exe) on Windows and sh (/bin/sh) on POSIX/macOS. \"direct\" executes command as the executable with args[] as trailing arguments and no shell."
           },
           "args": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Optional argv list when shell=\"direct\"."
+            "description": "Optional argv list, allowed only when shell=\"direct\". Supplying args with any other shell (or with shell omitted) is invalid: the Node rejects the ack with TRN101."
           },
           "env": {
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
-            "description": "Optional environment variables added/overridden for the command."
+            "description": "Optional environment variables added on top of the Node's inherited environment. A null value unsets (removes) an inherited variable, e.g. {\"NAME\": null}. On Windows names are case-insensitive: an entry overrides any inherited variable whose name differs only in case."
           },
           "stdin": {
             "type": "string",
-            "description": "Optional UTF-8 stdin payload."
+            "description": "Optional UTF-8 stdin payload (capped by json_max_bytes). Written in full, then the child's stdin is closed (EOF) before the Node waits for exit."
           },
           "stdin_base64": {
             "type": "string",
             "minLength": 1,
-            "description": "Optional raw base64 stdin payload."
+            "description": "Optional raw base64 stdin payload; NUL bytes are allowed (capped by json_max_bytes). Written in full, then stdin is closed (EOF)."
           }
         },
         "required": [
@@ -1314,6 +1628,21 @@
             "stdin",
             "stdin_base64"
           ]
+        },
+        "if": {
+          "required": [
+            "args"
+          ]
+        },
+        "then": {
+          "properties": {
+            "shell": {
+              "const": "direct"
+            }
+          },
+          "required": [
+            "shell"
+          ]
         }
       },
       "output_schema": {
@@ -1321,16 +1650,31 @@
         "properties": {
           "exit_code": {
             "type": "integer",
-            "description": "Process exit code. Non-zero exit codes report state=\"failed\" with OPS708 in result.error alongside exit_code in result.output."
+            "description": "Process exit code. Non-zero exit codes report state=\"failed\" with OPS708 in result.error alongside exit_code in result.output. On timeout the Node terminates the process tree and reports the resulting exit code, or -1 when unavailable."
           },
           "timed_out": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when the job was terminated by timeout_sec (reported with state=\"failed\" and result.error JOB504)."
           },
           "signal": {
-            "type": "string"
+            "type": "string",
+            "description": "POSIX: signal name (e.g. SIGTERM, SIGKILL) when the process was terminated by a signal; omitted otherwise. On Windows signal is an empty string \"\" and forced termination is reported in exit_code (e.g. 3221225786 = 0xC000013A)."
           },
           "truncated": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when the Node capped the captured stdout/stderr payload (operation-level output truncation). Independent of result.truncated (event delivery) and Server-side server_truncated."
+          },
+          "shell_used": {
+            "type": "string",
+            "enum": [
+              "sh",
+              "bash",
+              "cmd",
+              "powershell",
+              "pwsh",
+              "direct"
+            ],
+            "description": "Interpreter actually used; resolves shell=\"auto\" (cmd on Windows, sh on POSIX)."
           }
         },
         "required": [
@@ -1348,8 +1692,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List a directory (max 2000 entries + truncated; optional raw_name_base64 / name_charset for non-UTF-8 names).",
-      "summary_ja": "ディレクトリ一覧を取得する（最大 2000 件＋truncated、非 UTF-8 名は raw_name_base64 / name_charset を任意で付与）。",
+      "summary": "List a directory (max 2000 entries per page, ordered by raw name bytes ascending; truncated + next_cursor for paging, next_cursor REQUIRED when truncated is true). Optional raw_name_base64 / name_charset for non-UTF-8 names. An invalid cursor reports OPS718; OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "ディレクトリ一覧を取得する（1 ページ最大 2000 件、名前の生バイト昇順。ページングは truncated と next_cursor、truncated が true のとき next_cursor は必須）。非 UTF-8 名は任意で raw_name_base64 / name_charset を付与。不正な cursor は OPS718、OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1360,7 +1704,8 @@
             "properties": {
               "cursor": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "description": "Opaque continuation cursor from a previous page's next_cursor. Valid only for the same directory listing; an invalid, expired, or wrong-directory cursor fails with OPS718 UNSUPPORTED_PARAMETER."
               }
             }
           }
@@ -1377,11 +1722,11 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "description": "Entry name (display view; use raw_name_base64 for lossless non-UTF-8 names)."
+                  "description": "Entry name decoded to UTF-8 for display (lossy: invalid bytes become U+FFFD); use raw_name_base64 for exact bytes."
                 },
                 "raw_name_base64": {
                   "type": "string",
-                  "description": "Optional: unpadded base64url (RFC 4648 §5) of the original name bytes. Kept as raw_name_base64 for v0.1 compatibility.",
+                  "description": "Optional: unpadded base64url (RFC 4648 §5) of the exact original name bytes. Kept as raw_name_base64 for v0.1 compatibility. When name is valid UTF-8 it MAY still be present and then equals the base64url of those UTF-8 bytes.",
                   "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$",
                   "minLength": 1
                 },
@@ -1400,31 +1745,64 @@
                 },
                 "size": {
                   "type": "integer",
-                  "minimum": 0
+                  "minimum": 0,
+                  "description": "Size in bytes (present for kind=\"file\")."
                 },
                 "modified_at": {
                   "type": "string",
-                  "format": "date-time"
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$",
+                  "description": "Last modification time, RFC 3339 UTC (Z). At least second precision; fractional seconds optional."
                 }
               },
               "required": [
                 "name",
                 "kind"
               ]
-            }
+            },
+            "description": "Entries of this page (at most 2000), ordered by the raw name bytes ascending (unsigned byte-wise; equals code-point order for UTF-8 names)."
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when more than 2000 entries exist."
+            "description": "True when more entries exist beyond this page. When true, next_cursor MUST be present."
           },
           "next_cursor": {
-            "type": "string"
+            "type": "string",
+            "description": "Opaque continuation cursor for the next page: REQUIRED when truncated is true, and MUST be absent when truncated is false."
           }
         },
         "required": [
           "entries",
           "truncated"
-        ]
+        ],
+        "if": {
+          "properties": {
+            "truncated": {
+              "const": true
+            }
+          },
+          "required": [
+            "truncated"
+          ]
+        },
+        "then": {
+          "required": [
+            "next_cursor"
+          ],
+          "properties": {
+            "next_cursor": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "else": {
+          "not": {
+            "required": [
+              "next_cursor"
+            ]
+          }
+        }
       }
     },
     {
@@ -1437,8 +1815,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "Return metadata for a single file/directory entry (exists, kind, size, modified_at, sha256?).",
-      "summary_ja": "単一ファイル／ディレクトリのメタデータ（exists・kind・size・modified_at・任意 sha256）を返す。",
+      "summary": "Return metadata for a single file/directory entry (exists, kind, size, modified_at, sha256?). sha256 is MUST for regular files and omitted for directories and other non-regular entries. OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "単一ファイル／ディレクトリのメタデータ（exists・kind・size・modified_at・任意 sha256）を返す。通常ファイルでは sha256 が必須、ディレクトリやその他の非通常エントリでは省略する。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "$ref": "#/$defs/path_ref"
       },
@@ -1466,7 +1844,8 @@
             "format": "date-time"
           },
           "sha256": {
-            "$ref": "#/$defs/sha256"
+            "$ref": "#/$defs/sha256",
+            "description": "Whole-file SHA-256 for regular files. MUST be present when kind=\"file\"; omitted for directories and other non-regular entries."
           }
         },
         "required": [
@@ -1484,8 +1863,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "Stream a file via /content; returns {size, sha256, charset?}.",
-      "summary_ja": "/content でファイルをストリーム転送する。{size, sha256, charset?} を返す。",
+      "summary": "Stream a file (or a byte slice of it) via /content; returns whole-file {size, sha256} plus slice metadata {slice_offset, slice_size, eof, truncated?} and optional charset. offset/length/max_bytes select the slice; max_bytes truncates it (truncated=true) without error. A directory target reports OPS718; OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "/content でファイル（またはそのバイト範囲）をストリーム転送する。ファイル全体の {size, sha256} と、スライスのメタデータ {slice_offset, slice_size, eof, 任意で truncated} および任意の charset を返す。offset/length/max_bytes でスライスを選び、max_bytes を超える分はエラーにせず切り詰める（truncated=true）。ディレクトリは OPS718、OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1496,15 +1875,18 @@
             "properties": {
               "offset": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Byte offset where the slice starts (0-based, default 0). An offset at or beyond EOF yields an empty slice (slice_size 0, eof true)."
               },
               "length": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1,
+                "description": "Number of bytes to return starting at offset (default: to EOF). A length past EOF is clamped to EOF without error."
               },
               "max_bytes": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1,
+                "description": "Hard cap on the bytes returned by this job. When the slice (offset/length/EOF) is larger than max_bytes it is truncated to max_bytes bytes with truncated=true and eof=false (not an error). With both length and max_bytes present the slice size is min(length, max_bytes, bytes available)."
               },
               "content": {
                 "allOf": [
@@ -1519,7 +1901,7 @@
                     }
                   }
                 ],
-                "description": "Optional download payload descriptor (direction MUST be \"download\")."
+                "description": "Optional download payload descriptor (Server perspective: direction MUST be \"download\"). When present, /content carries exactly the returned slice: content.size and content.sha256 describe the transferred slice, NOT the whole file. When omitted, the Node returns metadata only and no /content transfer is made."
               }
             }
           }
@@ -1530,18 +1912,50 @@
         "properties": {
           "size": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Total size of the whole file in bytes (not the slice)."
           },
           "sha256": {
-            "$ref": "#/$defs/sha256"
+            "$ref": "#/$defs/sha256",
+            "description": "SHA-256 of the whole file (not the slice)."
           },
           "charset": {
-            "type": "string"
+            "type": "string",
+            "description": "Optional best-effort text charset of the file (BOM sniff or OS default); informational only, bytes are never altered."
+          },
+          "slice_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Byte offset of the returned slice within the file (0 when offset is omitted)."
+          },
+          "slice_size": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of bytes in the returned slice. Equals args.content.size when content is present."
+          },
+          "eof": {
+            "type": "boolean",
+            "description": "True when the slice reaches the end of the file."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the slice was cut short by max_bytes (eof is then false)."
+          },
+          "charset_source": {
+            "type": "string",
+            "enum": [
+              "detected",
+              "os_default"
+            ],
+            "description": "How charset was determined: detected (BOM/byte-pattern detection) or os_default (Node OS default charset)."
           }
         },
         "required": [
           "size",
-          "sha256"
+          "sha256",
+          "slice_offset",
+          "slice_size",
+          "eof"
         ]
       }
     },
@@ -1555,8 +1969,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Stream a file via /content; optional if_match (412 DAT603 on mismatch) and charset_hint.",
-      "summary_ja": "/content でファイルを書き込む。任意の if_match（不一致は 412 DAT603）と charset_hint に対応。",
+      "summary": "Stream a file via /content (the content descriptor is REQUIRED); optional if_match (412 DAT603 on mismatch or when the target does not exist) and charset_hint. Supplying if_match without if_mode implies if_mode=\"if_match\". OS access denial reports OPS715; an I/O failure reports DAT606.",
+      "summary_ja": "/content でファイルを書き込む（content 記述子は必須）。任意の if_match（不一致または対象が存在しない場合は 412 DAT603）と charset_hint に対応。if_mode を省略して if_match だけを渡した場合は if_mode=\"if_match\" として扱う。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1567,7 +1981,7 @@
             "properties": {
               "if_match": {
                 "$ref": "#/$defs/sha256",
-                "description": "Require the existing file's SHA-256 to equal this value; otherwise 412 DAT603."
+                "description": "Require the existing file's SHA-256 to equal this value; otherwise 412 DAT603. Supplying if_match without if_mode implies if_mode=\"if_match\". In if_match mode a non-existent target also fails with 412 DAT603."
               },
               "charset_hint": {
                 "type": "string",
@@ -1580,7 +1994,7 @@
                   "if_match",
                   "overwrite"
                 ],
-                "description": "create_only (default when if_match is omitted): fail with OPS714 if target exists (atomic O_CREAT|O_EXCL); if_match (explicit or implied when if_match is supplied without if_mode): require existing SHA-256 to match if_match (else 412 DAT603); overwrite: replace via same-filesystem 0600 temp file + fsync + atomic rename, cleaned up on failure/cancel."
+                "description": "create_only (default when both if_mode and if_match are omitted): fail with OPS714 if target exists (atomic O_CREAT|O_EXCL); if_match (explicit, or implied when if_match is supplied without if_mode): require existing SHA-256 to match if_match (else 412 DAT603; a non-existent target is also 412 DAT603); overwrite: replace via same-filesystem 0600 temp file + fsync + atomic rename, cleaned up on failure/cancel."
               },
               "content": {
                 "allOf": [
@@ -1595,7 +2009,7 @@
                     }
                   }
                 ],
-                "description": "Upload payload descriptor (direction MUST be \"upload\"; 0-byte files use size: 0 and sha256 of empty bytes)."
+                "description": "Upload payload descriptor — REQUIRED (Server perspective: direction MUST be \"upload\"; 0-byte files use size: 0 and sha256 of empty bytes)."
               }
             },
             "required": [
@@ -1673,8 +2087,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Create a directory (optional parents: true). Fails with OPS714 if already exists when parents is false.",
-      "summary_ja": "ディレクトリを作成する（任意で parents: true）。parents が false で既存なら OPS714。",
+      "summary": "Create a directory (optional parents: true). parents: false (default) fails with OPS714 if it exists and OPS716 if the parent is missing; parents: true creates missing intermediate directories and succeeds with created=false when the directory already existed. A path component that exists as a file fails with OPS714. OS access denial reports OPS715; an I/O failure reports DAT606.",
+      "summary_ja": "ディレクトリを作成する（任意で parents: true）。parents: false（既定）は既存なら OPS714、親が無ければ OPS716。parents: true は不足する中間ディレクトリも作成し、既にディレクトリが存在すれば created=false で成功する。パス成分がファイルとして存在する場合は OPS714。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1695,7 +2109,8 @@
         "type": "object",
         "properties": {
           "created": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when this call created the target directory; false when it already existed (parents: true only)."
           }
         },
         "required": [
@@ -1713,16 +2128,18 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Atomically move or rename a file/directory within the Node (create_only | overwrite).",
-      "summary_ja": "Node 内でファイル／ディレクトリをアトミックに移動・リネームする（create_only | overwrite）。",
+      "summary": "Atomically move or rename a file/directory within the same mount (create_only default | overwrite). src missing -> OPS716; dst exists with create_only -> OPS714; overwrite replaces an existing file dst only (an existing directory dst is never replaced -> OPS714); a move across different mounts or volumes is rejected with OPS718; a dst inside src -> OPS701. Symlinks: the link itself is moved (the final component is not followed). OS access denial reports OPS715; an I/O failure reports DAT606.",
+      "summary_ja": "同一マウント内でファイル／ディレクトリをアトミックに移動・リネームする（既定 create_only | overwrite）。src が無ければ OPS716、create_only で dst が既存なら OPS714、overwrite が置き換えるのは既存ファイルの dst のみ（既存ディレクトリの dst は置き換えず OPS714）、マウント／ボリュームをまたぐ移動は OPS718、src の配下への移動は OPS701。symlink はリンク自体を移動する（最終成分は追従しない）。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
           "src": {
-            "$ref": "#/$defs/path_ref"
+            "$ref": "#/$defs/path_ref",
+            "description": "Source path. Missing source fails with OPS716 TARGET_NOT_FOUND."
           },
           "dst": {
-            "$ref": "#/$defs/path_ref"
+            "$ref": "#/$defs/path_ref",
+            "description": "Destination path on the same mount. A dst inside src fails with OPS701; a different mount or volume fails with OPS718."
           },
           "if_mode": {
             "type": "string",
@@ -1730,7 +2147,8 @@
               "create_only",
               "overwrite"
             ],
-            "default": "create_only"
+            "default": "create_only",
+            "description": "create_only (default): fail with OPS714 if dst exists. overwrite: atomically replace an existing file at dst; an existing directory at dst is never replaced (OPS714)."
           }
         },
         "required": [
@@ -1742,7 +2160,8 @@
         "type": "object",
         "properties": {
           "moved": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True on success."
           }
         },
         "required": [
@@ -1760,8 +2179,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Delete a file or empty directory; refuses drive/mount/volume roots (OPS711) and non-empty directories (OPS710).",
-      "summary_ja": "ファイルまたは空ディレクトリを削除する。ドライブ/マウント/ボリュームルート（OPS711）や空でないディレクトリ（OPS710）は拒否する。",
+      "summary": "Delete a file, a symlink (the link itself, not its target), or an empty directory; refuses drive/mount/volume roots (OPS711) and non-empty directories (OPS710); a missing target is OPS716 (deleted=false is never returned). OS access denial reports OPS715.",
+      "summary_ja": "ファイル、symlink（リンク自体でありリンク先ではない）、または空ディレクトリを削除する。ドライブ/マウント/ボリュームルート（OPS711）や空でないディレクトリ（OPS710）は拒否する。対象が存在しない場合は OPS716（deleted=false は返さない）。OS のアクセス拒否は OPS715 で報告する。",
       "input_schema": {
         "$ref": "#/$defs/path_ref"
       },
@@ -1769,7 +2188,8 @@
         "type": "object",
         "properties": {
           "deleted": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Always true on success; a missing target is reported as OPS716 TARGET_NOT_FOUND instead of deleted=false."
           }
         },
         "required": [
@@ -1787,8 +2207,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List connected monitors/displays with geometry, primary flag, DPI/scale_factor, and rotation.",
-      "summary_ja": "接続中のモニタ／ディスプレイ一覧（矩形・primary・DPI/scale_factor・回転）を返す。",
+      "summary": "List connected monitors/displays with geometry, primary flag, DPI/scale_factor, and rotation. index is the zero-based monitor index used by monitor:<n> in std.desktop.screenshot and std.input.send_screen; ordering is stable for a given monitor topology.",
+      "summary_ja": "接続中のモニタ／ディスプレイ一覧（矩形・primary・DPI/scale_factor・回転）を返す。index は std.desktop.screenshot と std.input.send_screen の monitor:<n> が指す 0 始まりのインデックスで、モニタ構成が同じ間は順序が安定する。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -1803,13 +2223,15 @@
               "properties": {
                 "index": {
                   "type": "integer",
-                  "minimum": 0
+                  "minimum": 0,
+                  "description": "Zero-based monitor index; monitor:<n> in std.input.send_screen and std.desktop.screenshot refers to the monitor with this index."
                 },
                 "name": {
                   "type": "string"
                 },
                 "rect": {
-                  "$ref": "#/$defs/rect"
+                  "$ref": "#/$defs/rect",
+                  "description": "Monitor rectangle in virtual-desktop physical pixels (same space as coord_space physical_virtual_desktop)."
                 },
                 "work_area": {
                   "$ref": "#/$defs/rect"
@@ -1858,8 +2280,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List top-level windows: {windows: [...]}.",
-      "summary_ja": "トップレベルウィンドウ一覧を返す: {windows: [...]}。",
+      "summary": "List top-level windows: {windows: [...]}. Window objects SHOULD include pid and created_at (RFC 3339 UTC) so a Server can detect OS handle reuse: window_id is opaque and stable while the window exists, but the OS may reuse the same underlying handle id for a new window. An unknown window_id reports OPS716; OS access denial reports OPS715.",
+      "summary_ja": "トップレベルウィンドウ一覧を返す: {windows: [...]}。OS のハンドル再利用を検出できるよう、ウィンドウには pid と created_at（RFC 3339 UTC）を含める SHOULD。window_id はウィンドウ存続中は不変だが、OS は同じ 下位ハンドル id を新しいウィンドウに再利用することがある。不明な window_id は OPS716、OS のアクセス拒否は OPS715 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -1873,7 +2295,19 @@
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Opaque window identifier. Stable across calls while this window exists; the OS may reuse a closed window's handle for a new window, so callers reusing a stored window_id after a gap SHOULD compare pid/created_at (or re-list windows)."
+                },
+                "pid": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "OS process id of the process owning the window (optional; helps detect handle reuse)."
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$",
+                  "description": "Window creation time in RFC 3339 UTC (optional, best effort; helps detect handle reuse together with pid)."
                 },
                 "title": {
                   "type": "string"
@@ -1931,32 +2365,21 @@
       "exclusive": "std.desktop.capture",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Stream via /content (or /live when live: true); capture_mode supports auto and cross-platform backends (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer); max 16384x16384 and 64M px.",
-      "summary_ja": "/content で配信（live: true 時は /live）。capture_mode は auto および各OS方式（wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer）に対応。最大 16384x16384・64M px。",
+      "summary": "Stream via /content (or /live when live: true); capture_mode supports auto, known backends (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer) or implementation-defined names matching ^[a-z0-9_.-]+$. format: auto|png|jpeg|webp (default png, explicit values strict; unsupported -> OPS718). max 16384x16384 and 64M px (OPS713); max_bytes not fit -> OPS719. Single-capture results report actual_capture_mode (required) and optional capture_fallback_reason.",
+      "summary_ja": "/content で配信（live: true 時は /live）。capture_mode は auto、既知のバックエンド（wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer）または ^[a-z0-9_.-]+$ に一致する実装定義名。format は auto|png|jpeg|webp（既定 png、明示値は厳格、未対応は OPS718）。最大 16384x16384・64M px（OPS713）、max_bytes に収まらない場合は OPS719。単発キャプチャ結果は actual_capture_mode（必須）と任意の capture_fallback_reason を報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
           "live": {
             "type": "boolean",
             "default": false,
-            "description": "When true, stream frames to POST /node/v{major}/jobs/{id}/live until 410 DAT604, cancel, or max_frames."
+            "description": "When true, stream frames to POST /node/v{major}/jobs/{id}/live until 410 DAT604 (LIVE_GONE), job cancellation (cancel[] on GET /jobs or cancel:true in a /events response), live_options.max_frames frames, or a Node error. Default false."
           },
           "capture_mode": {
             "type": "string",
-            "enum": [
-              "auto",
-              "wgc",
-              "gdi",
-              "screencapturekit",
-              "pipewire",
-              "xshm",
-              "mediaprojection",
-              "replaykit",
-              "v4l2",
-              "ipmi",
-              "framebuffer"
-            ],
-            "default": "auto"
+            "pattern": "^[a-z0-9_.-]+$",
+            "default": "auto",
+            "description": "Capture backend. Known values: auto, wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer. Implementation-defined backend names matching ^[a-z0-9_.-]+$ are also valid (reported, not rejected as schema errors) so new backends do not need a protocol bump; a value this Node cannot use returns OPS718 UNSUPPORTED_PARAMETER. auto selects the best available backend and falls back (recommended order — Windows: wgc -> gdi; macOS: screencapturekit; Linux: pipewire -> xshm -> framebuffer; Android: mediaprojection; iOS: replaykit; hardware: v4l2/ipmi/framebuffer). With auto the Node MUST report the chosen backend in actual_capture_mode; when an explicit capture_mode falls back, actual_capture_mode differs and capture_fallback_reason MUST be set."
           },
           "window_id": {
             "type": "string",
@@ -1966,33 +2389,36 @@
           "screen": {
             "type": "string",
             "pattern": "^(screen|screen:all|monitor:(0|[1-9][0-9]*))$",
-            "description": "Screen target mutually exclusive with window_id (primary, virtual desktop, or monitor index)."
+            "description": "\"screen\" (primary monitor: the monitor with primary=true), \"screen:all\" (whole virtual desktop bounding rect) or \"monitor:<n>\" (the monitor whose index equals n in std.desktop.monitors). Mutually exclusive with window_id. When both window_id and screen are omitted the target is \"screen\" (primary)."
           },
           "format": {
             "type": "string",
             "enum": [
+              "auto",
               "png",
               "jpeg",
               "webp"
             ],
-            "default": "png"
+            "default": "png",
+            "description": "Image encoding. Default \"png\". Explicit png/jpeg/webp MUST be honored: the Node MUST NOT silently substitute another format (unsupported format such as webp without a WebP encoder -> OPS718; an image that cannot fit max_bytes -> OPS719). \"auto\" lets the Node choose png or jpeg (or webp) and report it in mime_type."
           },
           "quality": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "default": 85
+            "default": 85,
+            "description": "Encoder quality 1..100, default 85. Applies to lossy encodings (jpeg, webp); ignored for png (lossless)."
           },
           "max_width": {
             "type": "integer",
             "minimum": 320,
             "maximum": 3840,
-            "description": "Optional downscale width limit in pixels."
+            "description": "Optional downscale width limit in pixels. Aspect ratio MUST be preserved and the Node MUST NOT upscale; resulting width <= max_width (height scaled proportionally, rounded to nearest integer, at least 1). Any high-quality resampling filter (bilinear or better — bilinear, bicubic, Lanczos, box) SHOULD be used; nearest-neighbor is discouraged. Result width/height are the encoded image pixels; rect is unaffected."
           },
           "max_bytes": {
             "type": "integer",
             "minimum": 1024,
-            "description": "Optional maximum encoded image size in bytes."
+            "description": "Optional maximum encoded image size in bytes (>= 1024). With an explicit format the Node MUST NOT silently switch format to fit: if the image cannot fit max_bytes (even at the requested quality) it fails with OPS719 ENCODE_TOO_LARGE. With format \"auto\" the Node MAY lower quality or downscale to fit and fails with OPS719 if it still cannot."
           },
           "live_options": {
             "type": "object",
@@ -2000,13 +2426,16 @@
               "fps": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 10
+                "maximum": 10,
+                "description": "Frames per second, 1..10. Default 5 when omitted."
               },
               "max_frames": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1,
+                "description": "Stop the stream after this many frames accepted by /live (stopped_reason max_frames). When omitted the stream is unlimited and continues until 410 DAT604 (live_gone), cancellation, or error."
               }
-            }
+            },
+            "description": "Options for live: true. When live_options is omitted entirely, fps defaults to 5 and max_frames is unlimited."
           }
         },
         "not": {
@@ -2023,7 +2452,7 @@
             }
           ]
         },
-        "description": "When both window_id and screen are omitted, defaults to \"screen\" (primary monitor). Uses exclusive group std.desktop.capture so live: true streams do not block std.input.send."
+        "description": "When both window_id and screen are omitted, defaults to \"screen\" (primary monitor). Uses exclusive group std.desktop.capture so live: true streams do not block std.input.send. Coordinate space and rect semantics are defined in SPEC §12 (Coordinate spaces). max_bytes with an explicit format never changes format."
       },
       "output_schema": {
         "oneOf": [
@@ -2036,17 +2465,19 @@
               },
               "capture_id": {
                 "type": "string",
-                "description": "Opaque identifier proving the capture geometry for subsequent std.input.send / std.input.send_screen calls. Server/Node MUST invalidate capture_id on window/monitor resize, move, DPI change, focus/secure-desktop transition, node stop/disconnect, or after the Node-enforced TTL (recommended 60s, max 300s). Stale capture_id returns 409 OPS703."
+                "description": "Opaque identifier proving the capture geometry (rect, coord_space, target) for subsequent std.input.send / std.input.send_screen / std.desktop.elements calls. The Node MUST invalidate capture_id on window/monitor resize, move, DPI change, foreground-window change away from or into the target, secure-desktop transition, stop/disconnect, or TTL expiry (recommended 60 s advisory, max 300 s MUST — Node-enforced, not reported here). The Node validates geometry at input time against the captured rect; a stale, expired or unknown capture_id returns 409 OPS703. See SPEC §15 for detection guidance."
               },
               "width": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 16384
+                "maximum": 16384,
+                "description": "Encoded image pixel width (after max_width downscaling). Never used for coordinate math — use rect."
               },
               "height": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 16384
+                "maximum": 16384,
+                "description": "Encoded image pixel height (after max_width downscaling). Never used for coordinate math — use rect."
               },
               "size": {
                 "type": "integer",
@@ -2064,7 +2495,8 @@
                 ]
               },
               "rect": {
-                "$ref": "#/$defs/rect"
+                "$ref": "#/$defs/rect",
+                "description": "Captured area in coord_space (absolute virtual-desktop coordinates for desktop spaces). Pixel and normalized input coordinate math always uses this rect, never width/height."
               },
               "coord_space": {
                 "type": "string",
@@ -2074,25 +2506,18 @@
                   "dp",
                   "framebuffer"
                 ],
-                "default": "physical_virtual_desktop"
+                "default": "physical_virtual_desktop",
+                "description": "Unit of rect and of pixel coordinates in std.input.send / std.input.send_screen: physical_virtual_desktop = physical pixels in the OS virtual desktop (primary top-left at (0,0), monitors left/above have negative x/y; default); logical_points = OS logical points (e.g. macOS/iOS points); dp = Android density-independent pixels; framebuffer = raw device framebuffer pixels (KVM/IPMI/v4l2/framebuffer), origin at the framebuffer top-left."
               },
               "actual_capture_mode": {
                 "type": "string",
-                "enum": [
-                  "wgc",
-                  "gdi",
-                  "screencapturekit",
-                  "pipewire",
-                  "xshm",
-                  "mediaprojection",
-                  "replaykit",
-                  "v4l2",
-                  "ipmi",
-                  "framebuffer"
-                ]
+                "pattern": "^[a-z0-9_.-]+$",
+                "description": "Backend actually used: known values wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer, or an implementation-defined name matching ^[a-z0-9_.-]+$. REQUIRED in the single-capture result: with capture_mode auto the Node MUST report the chosen backend here; when an explicit capture_mode fell back, actual_capture_mode differs and capture_fallback_reason MUST be set."
               },
               "capture_fallback_reason": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+$",
+                "description": "Why actual_capture_mode differs from the requested capture_mode. Omitted when the requested backend was used (or auto succeeded without fallback). Recommended vocabulary (non-normative): wgc_unsupported, wgc_denied, wgc_timeout, wgc_capture_failed, wgc_backoff, backend_unsupported, backend_denied, backend_timeout, backend_failed, auto_no_backend, policy_disabled. Other lowercase names matching ^[a-z0-9_.-]+$ are allowed and MUST NOT be rejected by the Server."
               },
               "window_title": {
                 "type": "string"
@@ -2107,7 +2532,8 @@
               "height",
               "size",
               "sha256",
-              "mime_type"
+              "mime_type",
+              "actual_capture_mode"
             ]
           },
           {
@@ -2119,11 +2545,13 @@
               },
               "frames_sent": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Number of frames accepted by /live (204 responses)."
               },
               "last_frame_seq": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Highest Node-Frame-Seq sent (0 when no frame was sent). Node-Frame-Seq starts at 1 for the first frame of the job and increases by 1 per frame sent; it is never reset within a job."
               },
               "stopped_reason": {
                 "type": "string",
@@ -2132,7 +2560,8 @@
                   "cancelled",
                   "max_frames",
                   "error"
-                ]
+                ],
+                "description": "Why the stream ended: live_gone (410 DAT604 received), cancelled (job cancellation observed; result state cancelled with JOB505), max_frames (live_options.max_frames frames accepted), error (Node-side failure; result state failed and result.error MUST be set). The first condition to occur wins; if a cancellation is observed at the same time as another stop condition, cancelled wins."
               }
             },
             "required": [
@@ -2176,30 +2605,35 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List accessibility/UI elements for a window or capture: {elements: [...]} (max 500 elements).",
-      "summary_ja": "ウィンドウまたはキャプチャの UI 要素一覧を返す: {elements: [...]}（最大 500 件）。",
+      "summary": "List accessibility/UI elements for a window or capture: {elements: [...], truncated} (max 500 elements). Elements may carry parent_id and depth; id is unique within one response. Zero matches return an empty list with 200 (not an error); disabled elements are listed with enabled:false. Filters: role (exact, case-insensitive), name (case-insensitive substring), max_depth. Unknown window_id/element -> OPS716; OS access denial -> OPS715.",
+      "summary_ja": "ウィンドウまたはキャプチャの UI 要素一覧を返す: {elements: [...], truncated}（最大 500 件）。要素は任意で parent_id と depth を持ち、id は 1 応答内で一意。0 件一致は空配列で 200（エラーではない）。無効要素は enabled:false で含める。フィルタは role（完全一致・大小文字非区別）、name（部分一致・大小文字非区別）、max_depth。不明な window_id／要素は OPS716、OS のアクセス拒否は OPS715。",
       "input_schema": {
         "type": "object",
         "properties": {
           "window_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Target window; elements are enumerated within this window."
           },
           "capture_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Capture whose rect/coord_space are the reference for rect, center and bounds_norm. A capture_id from a max_width-downscaled screenshot is accepted (coordinate math uses rect, never image width/height)."
           },
           "role": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Filter: exact, case-insensitive match against the element role string."
           },
           "name": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Filter: case-insensitive substring match against the element name (Unicode simple case fold)."
           },
           "max_depth": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 32
+            "maximum": 32,
+            "description": "Filter: return only elements with depth <= max_depth (0 = top-level/root elements). Parent-chain elements within the limit are included."
           }
         },
         "anyOf": [
@@ -2225,31 +2659,48 @@
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Opaque element identifier. MUST be unique within one response. Valid for subsequent std.input.send calls while the referenced capture/window geometry is unchanged and within the capture_id lifetime (same TTL/invalidation as capture_id: recommended 60 s, max 300 s). Unknown or expired element_id returns OPS716."
                 },
                 "role": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Element role. Recommended vocabulary (non-normative): window, dialog, menu, menubar, menuitem, toolbar, button, checkbox, radio, switch, text, textbox, password, combobox, list, listitem, table, cell, tree, treeitem, tab, tablist, slider, progressbar, image, link, scrollbar, group, pane, document, unknown. Free string; platform-native roles are allowed."
                 },
                 "name": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Human-readable accessible name."
                 },
                 "rect": {
-                  "$ref": "#/$defs/rect"
+                  "$ref": "#/$defs/rect",
+                  "description": "Element bounding rectangle in the output coord_space (absolute coordinates, e.g. virtual-desktop physical pixels)."
                 },
                 "enabled": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "False when the element is disabled; disabled elements are still listed."
                 },
                 "value": {
                   "type": "string"
                 },
                 "focused": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "True when the element currently has keyboard focus."
                 },
                 "bounds_norm": {
-                  "$ref": "#/$defs/rect"
+                  "$ref": "#/$defs/norm_rect",
+                  "description": "Normalized bounding box (integers 0..1000 per axis) relative to the reference rect: the target window's rect, or the capture rect when capture_id is supplied. x = clamp(floor((rect.x - ref.x) * 1000 / max(ref.width - 1, 1)), 0, 1000) (same normalized scale as coord_mode normalized: n -> clamp(floor(n*(size-1)/1000),0,size-1)); width = clamp(round(rect.width * 1000 / ref.width), 0, 1000), height likewise against ref.height."
                 },
                 "center": {
-                  "$ref": "#/$defs/point"
+                  "$ref": "#/$defs/point",
+                  "description": "Element center in the output coord_space (absolute). This is the point std.input.send uses when element_id fills omitted coordinates."
+                },
+                "parent_id": {
+                  "type": "string",
+                  "description": "id of the parent element in the same response; absent for top-level/root elements. When present it MUST equal the id of another element in the same response."
+                },
+                "depth": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tree depth: 0 for top-level/root elements, parent depth + 1 for children. max_depth filters on this value."
                 }
               },
               "required": [
@@ -2259,13 +2710,29 @@
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when more than 500 elements exist."
+            "description": "True when more than 500 elements match (the first 500 in pre-order are returned)."
+          },
+          "capture_id": {
+            "type": "string",
+            "description": "Echo of the input capture_id when one was supplied."
+          },
+          "coord_space": {
+            "type": "string",
+            "enum": [
+              "physical_virtual_desktop",
+              "logical_points",
+              "dp",
+              "framebuffer"
+            ],
+            "default": "physical_virtual_desktop",
+            "description": "Coordinate space of rect and center (same vocabulary as std.desktop.screenshot coord_space)."
           }
         },
         "required": [
           "elements",
           "truncated"
-        ]
+        ],
+        "description": "Elements are ordered depth-first pre-order. id MUST be unique within one response. Zero matches returns {elements: [], truncated: false} with HTTP 200 (not an error). Disabled elements are included with enabled: false. truncated is true when more than 500 matching elements exist (the first 500 in pre-order are returned)."
       }
     },
     {
@@ -2278,13 +2745,14 @@
       "exclusive": "std.desktop.session",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Window control: focus | minimize | maximize | restore | close | move | resize.",
-      "summary_ja": "ウィンドウ操作: focus | minimize | maximize | restore | close | move | resize。",
+      "summary": "Window control: focus | minimize | maximize | restore | close | move | resize. move x/y = virtual-desktop physical pixels of the outer frame top-left; resize width/height = outer frame size in physical pixels. force is valid only with close (force=true forcibly terminates the owning process). state reports the window state after the action. An unknown or already-closed window_id returns OPS716.",
+      "summary_ja": "ウィンドウ操作: focus | minimize | maximize | restore | close | move | resize。move の x/y は外枠左上の 仮想デスクトップ物理ピクセル、resize の width/height は外枠の物理ピクセルサイズ。force は close でのみ有効（force=true は所有プロセスを強制終了）。state は操作後のウィンドウ状態を返す。不明／閉じた window_id は OPS716。",
       "input_schema": {
         "type": "object",
         "properties": {
           "window_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Target window. An unknown or already-closed window_id returns OPS716 TARGET_NOT_FOUND."
           },
           "action": {
             "type": "string",
@@ -2299,24 +2767,29 @@
             ]
           },
           "x": {
-            "type": "integer"
+            "type": "integer",
+            "description": "move: X of the window's outer frame (including title bar and borders) top-left in virtual-desktop physical pixels (same space as monitor rects; negative on monitors left of/above the primary)."
           },
           "y": {
-            "type": "integer"
+            "type": "integer",
+            "description": "move: Y of the window's outer frame (including title bar and borders) top-left in virtual-desktop physical pixels."
           },
           "width": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 32768
+            "maximum": 32768,
+            "description": "resize: outer window frame width in physical pixels (including borders and title bar, not client area), 1..32768."
           },
           "height": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 32768
+            "maximum": 32768,
+            "description": "resize: outer window frame height in physical pixels (including borders and title bar, not client area), 1..32768."
           },
           "force": {
             "type": "boolean",
-            "default": false
+            "default": false,
+            "description": "Valid only with action \"close\". false (default): request a normal close (WM_CLOSE / window close) and report the state after a bounded wait. true: skip the graceful path and forcibly terminate the window's owning process (e.g. TerminateProcess / taskkill /F); used when the application does not respond. force: true with any other action is invalid (TRN101)."
           }
         },
         "required": [
@@ -2359,8 +2832,30 @@
                 "height"
               ]
             }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "not": {
+                    "const": "close"
+                  }
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "properties": {
+                "force": {
+                  "const": false
+                }
+              }
+            }
           }
-        ]
+        ],
+        "description": "Window control. move/resize take virtual-desktop physical pixels of the outer window frame; a minimized/maximized window is restored to normal before move/resize. force: true is valid only with close. An unknown or closed window_id returns OPS716 TARGET_NOT_FOUND."
       },
       "output_schema": {
         "type": "object",
@@ -2369,7 +2864,8 @@
             "type": "string"
           },
           "rect": {
-            "$ref": "#/$defs/rect"
+            "$ref": "#/$defs/rect",
+            "description": "Window outer-frame rectangle after the action in virtual-desktop physical pixels."
           },
           "window_title": {
             "type": "string"
@@ -2385,7 +2881,8 @@
               "maximized",
               "closed",
               "unknown"
-            ]
+            ],
+            "description": "Window state after the action completed: normal | minimized | maximized | closed | unknown. close: closed when the window no longer exists after the action (always for force: true once termination succeeds; after a bounded wait for graceful close), otherwise the remaining state (e.g. normal). focus/minimize/maximize/restore/move/resize: resulting state (move/resize restore a maximized/minimized window to normal first). unknown when the Node cannot determine it."
           }
         },
         "required": [
@@ -2403,8 +2900,8 @@
       "exclusive": "std.desktop.session",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Window-scoped input; window_id + (capture_id or element_id) MUST; actions 1-100, combined wait <= 60s, long_press 50-30000 ms, type_text <= 4096 UTF-8 bytes, paste <= 256 KiB.",
-      "summary_ja": "ウィンドウ対象の入力。window_id と (capture_id または element_id) が必須。actions 1〜100 件、待機合計 60 秒以内、long_press 50〜30000 ms、type_text 4096 UTF-8 バイト以内、paste 256 KiB 以内。",
+      "summary": "Window-scoped input; window_id + (capture_id or element_id) MUST; actions 1-100, combined wait <= 60s (exceeding -> TRN101), long_press 50-30000 ms, type_text <= 4096 UTF-8 bytes, paste <= 256 KiB. Pixel coordinates are relative to the target capture rect origin; normalized 0..1000 maps onto rect.width/rect.height, never the scaled image.",
+      "summary_ja": "ウィンドウ対象の入力。window_id と (capture_id または element_id) が必須。actions 1〜100 件、待機合計 60 秒以内（超過は TRN101）、long_press 50〜30000 ms、type_text 4096 UTF-8 バイト以内、paste 256 KiB 以内。pixel 座標は対象キャプチャの rect 原点からの相対、normalized 0..1000 は拡大縮小後の画像ではなく rect.width/rect.height に写像する。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -2415,11 +2912,13 @@
           },
           "capture_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Capture of this window_id whose rect and coord_space define pixel coordinates and bounds. A capture_id for another window returns OPS703."
           },
           "element_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Element resolved within window_id: the Node re-enumerates UI elements and MUST find a unique enabled element in window_id. Not found (including an element belonging to another window) -> OPS716; multiple matches or the matched element is disabled -> OPS712. When element_id is given, omitted pointer coordinates are filled with the element center."
           },
           "actions": {
             "$ref": "#/$defs/action_list"
@@ -2431,7 +2930,7 @@
               "normalized"
             ],
             "default": "pixel",
-            "description": "pixel (physical pixels, default) or normalized (0..1000 mapped onto target rect)."
+            "description": "pixel (default): integers relative to the target capture rect origin, x in 0..rect.width-1 and y in 0..rect.height-1 (outside -> OPS705). normalized: numbers 0..1000 mapped onto rect.width/rect.height via clamp(floor(n*(size-1)/1000),0,size-1) — never onto the scaled image width/height."
           }
         },
         "required": [
@@ -2450,7 +2949,7 @@
             ]
           }
         ],
-        "description": "Window-scoped input. Provide capture_id or element_id (or both). When element_id is used alone, the Node re-enumerates UI elements, ensures a unique enabled match, and fills missing (x, y) with the element center. Empty window_id MUST NOT fall back to \"screen\".",
+        "description": "Window-scoped input. Provide capture_id or element_id (or both). Pixel coordinates are relative to the target capture rect origin; normalized coordinates map onto rect.width/rect.height. When element_id is given, omitted pointer coordinates (x/y and drag/swipe endpoints x1/y1/x2/y2) are filled with the element center; element_id must resolve within window_id (unknown/other window -> OPS716, multiple/disabled -> OPS712). Without element_id, move, double_click, right_click and drag/swipe require their coordinates (schema -> TRN101); click/mouse actions with x,y omitted act at the current pointer position. Empty window_id MUST NOT fall back to \"screen\".",
         "allOf": [
           {
             "if": {
@@ -2503,6 +3002,153 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "anyOf": [
+                {
+                  "not": {
+                    "required": [
+                      "coord_mode"
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "coord_mode": {
+                      "const": "pixel"
+                    }
+                  },
+                  "required": [
+                    "coord_mode"
+                  ]
+                }
+              ]
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "properties": {
+                      "x": {
+                        "type": "integer"
+                      },
+                      "y": {
+                        "type": "integer"
+                      },
+                      "x1": {
+                        "type": "integer"
+                      },
+                      "y1": {
+                        "type": "integer"
+                      },
+                      "x2": {
+                        "type": "integer"
+                      },
+                      "y2": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "not": {
+                "required": [
+                  "element_id"
+                ]
+              }
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "move"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "double_click"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "right_click"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "drag",
+                                "swipe"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x1",
+                            "y1",
+                            "x2",
+                            "y2"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
           }
         ]
       },
@@ -2529,19 +3175,20 @@
       "exclusive": "std.desktop.session",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Screen-scoped input with separate permission/approval for screen | screen:all | monitor:n; capture_id and monitor Rect bounds check MUST; empty window_id defaulting to \"screen\" is forbidden.",
-      "summary_ja": "画面対象の入力。screen | screen:all | monitor:n ごとに別権限・別承認が必須。capture_id とモニタ矩形の範囲チェックが必須。空の window_id を \"screen\" にフォールバックすることは禁止。",
+      "summary": "Screen-scoped input with separate permission/approval for screen | screen:all | monitor:<n> (n = std.desktop.monitors[].index); capture_id and monitor Rect bounds check MUST; combined wait <= 60s (exceeding -> TRN101). Pixel coordinates are absolute in the capture's coord_space; normalized 0..1000 maps onto the named screen rect (rect.x + clamp(floor(n*(size-1)/1000),0,size-1)). Empty window_id defaulting to \"screen\" is forbidden.",
+      "summary_ja": "画面対象の入力。screen | screen:all | monitor:<n>（n は std.desktop.monitors[].index）ごとに別権限・別承認が必須。capture_id とモニタ矩形の範囲チェック必須、待機合計 60 秒以内（超過は TRN101）。pixel 座標は capture の coord_space の絶対座標、normalized 0..1000 は対象画面の rect に写像（rect.x + clamp(floor(n*(size-1)/1000),0,size-1)）。空の window_id を \"screen\" にフォールバックすることは禁止。",
       "input_schema": {
         "type": "object",
         "properties": {
           "screen": {
             "type": "string",
             "pattern": "^(screen|screen:all|monitor:(0|[1-9][0-9]*))$",
-            "description": "\"screen\", \"screen:all\", or \"monitor:<n>\" (n >= 0)."
+            "description": "\"screen\" (primary monitor), \"screen:all\" (whole virtual desktop bounding rect), or \"monitor:<n>\" where n is the index in std.desktop.monitors; must match the screen target of capture_id."
           },
           "capture_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Capture of this screen target; its rect and coord_space define pixel coordinates and the bounds check. A capture_id for a different screen target, or a stale/expired capture_id, returns OPS703."
           },
           "actions": {
             "$ref": "#/$defs/action_list"
@@ -2553,7 +3200,7 @@
               "normalized"
             ],
             "default": "pixel",
-            "description": "pixel (physical pixels, default) or normalized (0..1000 mapped onto target rect)."
+            "description": "pixel (default): absolute integers in the capture's coord_space (virtual-desktop physical pixels may be negative), bounds-checked against the named screen rect (outside -> OPS705). normalized: numbers 0..1000 mapped onto the named screen rect: x = rect.x + clamp(floor(n*(rect.width-1)/1000),0,rect.width-1), y = rect.y + clamp(floor(n*(rect.height-1)/1000),0,rect.height-1)."
           }
         },
         "required": [
@@ -2613,8 +3260,154 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "anyOf": [
+                {
+                  "not": {
+                    "required": [
+                      "coord_mode"
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "coord_mode": {
+                      "const": "pixel"
+                    }
+                  },
+                  "required": [
+                    "coord_mode"
+                  ]
+                }
+              ]
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "properties": {
+                      "x": {
+                        "type": "integer"
+                      },
+                      "y": {
+                        "type": "integer"
+                      },
+                      "x1": {
+                        "type": "integer"
+                      },
+                      "y1": {
+                        "type": "integer"
+                      },
+                      "x2": {
+                        "type": "integer"
+                      },
+                      "y2": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "actions"
+              ]
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "move"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "double_click"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "right_click"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "drag",
+                                "swipe"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x1",
+                            "y1",
+                            "x2",
+                            "y2"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
           }
-        ]
+        ],
+        "description": "Screen-scoped input. Pixel coordinates are absolute in the capture's coord_space; normalized coordinates map onto the named screen rect. Without element_id (send_screen has none), move, double_click, right_click and drag/swipe require their coordinates (schema -> TRN101); click/mouse actions with x,y omitted act at the current pointer position. Coordinates outside the named screen rect return OPS705."
       },
       "output_schema": {
         "type": "object",
@@ -2639,8 +3432,8 @@
       "exclusive": "std.desktop.session",
       "idempotent": true,
       "cancellable": true,
-      "summary": "Read clipboard text (max 256 KiB); {text} plus optional data_base64 / charset. MUST respect OS password-manager/concealed clipboard exclusion markers.",
-      "summary_ja": "クリップボードのテキストを取得する（最大 256 KiB）。{text} に任意で data_base64 / charset を付ける。 OS のパスワードマネージャー／機密除外マーカーを尊重必須。",
+      "summary": "Read clipboard text (max 256 KiB). MUST respect OS password-manager/concealed clipboard markers: concealed content is withheld and reported as {text: \"\", sensitive: true}. Result: required text plus optional sensitive, data_base64, charset, truncated (truncated MUST be true when cut at 256 KiB).",
+      "summary_ja": "クリップボードのテキストを取得する（最大 256 KiB）。OS のパスワードマネージャー／機密除外マーカーを尊重必須: 機密扱いの内容は返さず {text: \"\", sensitive: true} として報告する。結果は必須の text に任意で sensitive・data_base64・charset・truncated（256 KiB で切り詰めた場合は truncated を true に必須）。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -2649,17 +3442,25 @@
         "type": "object",
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "Clipboard text decoded as Unicode. Empty string \"\" when sensitive is true."
           },
           "data_base64": {
-            "type": "string"
+            "type": "string",
+            "description": "Raw clipboard bytes in standard base64 (RFC 4648 §4, with padding). Included when the clipboard payload is not Unicode text or cannot be represented losslessly in text with charset; MUST be omitted when sensitive is true."
           },
           "charset": {
-            "type": "string"
+            "type": "string",
+            "description": "IANA name of the source bytes' encoding (e.g. utf-8, windows-31j, utf-16le). Describes the raw clipboard bytes (and the encoding of data_base64 when present); text is always the decoded Unicode content."
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when clipboard content exceeded 256 KiB and was truncated."
+            "description": "MUST be true when the content exceeded 256 KiB and was truncated; false or omitted otherwise."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when the clipboard content carries an OS concealed/password-manager marker (ExcludeClipboardContentFromMonitorProcessing, org.nspasteboard.ConcealedType, x-kde-passwordManagerHint, EXTRA_IS_SENSITIVE). The Node MUST NOT return the concealed content: text is \"\" and data_base64/charset are omitted."
           }
         },
         "required": [
@@ -2677,20 +3478,23 @@
       "exclusive": "std.desktop.session",
       "idempotent": true,
       "cancellable": true,
-      "summary": "Write clipboard text (max 256 KiB raw/UTF-8 bytes); provide either text or data_base64 (with optional charset).",
-      "summary_ja": "クリップボードへテキストを書き込む（最大 256 KiB）。text または data_base64（任意で charset）のどちらか一方を指定。",
+      "summary": "Write clipboard text (max 256 KiB raw/UTF-8 bytes); provide either text or data_base64 (oneOf). charset is valid only with data_base64 and is forbidden with text. Output requires bytes_written.",
+      "summary_ja": "クリップボードへテキストを書き込む（最大 256 KiB）。text または data_base64 の排他（oneOf）。charset は data_base64 でのみ有効で text との併用は禁止。出力は bytes_written が必須。",
       "input_schema": {
         "type": "object",
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "Unicode text to write (UTF-8); cannot be combined with charset or data_base64."
           },
           "data_base64": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Raw bytes to write, standard base64 with padding; may be combined with charset."
           },
           "charset": {
-            "type": "string"
+            "type": "string",
+            "description": "IANA charset name of data_base64 bytes; valid only with data_base64 (forbidden with text)."
           }
         },
         "oneOf": [
@@ -2704,7 +3508,20 @@
               "data_base64"
             ]
           }
-        ]
+        ],
+        "if": {
+          "required": [
+            "text"
+          ]
+        },
+        "then": {
+          "not": {
+            "required": [
+              "charset"
+            ]
+          }
+        },
+        "description": "Provide text XOR data_base64. charset is valid only with data_base64; charset with text is rejected (TRN101)."
       },
       "output_schema": {
         "type": "object",
@@ -2712,14 +3529,17 @@
           "bytes_written": {
             "type": "integer",
             "minimum": 0,
-            "description": "Number of UTF-8 or raw bytes written to the clipboard."
+            "description": "Number of UTF-8 or raw bytes written to the clipboard (required)."
           },
           "truncated": {
             "type": "boolean",
             "default": false,
             "description": "True if the OS or Node truncated the payload to enforce limits."
           }
-        }
+        },
+        "required": [
+          "bytes_written"
+        ]
       }
     },
     {
@@ -2732,8 +3552,8 @@
       "exclusive": "std.kvm.power",
       "idempotent": false,
       "cancellable": false,
-      "summary": "Optional hardware power control (on | off | reset | status) for KVM/BMC/MCU.",
-      "summary_ja": "KVM/BMC/MCU などのハードウェア電源操作（任意）: on | off | reset | status。",
+      "summary": "Optional hardware power control (on | off | reset | cycle | status) for KVM/BMC/MCU; boot_device valid only with on/reset/cycle; force restricted to off/reset/cycle.",
+      "summary_ja": "KVM/BMC/MCU などのハードウェア電源操作（任意）: on | off | reset | cycle | status。boot_device は on/reset/cycle のみ有効、force は off/reset/cycle のみ。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -2745,12 +3565,13 @@
               "reset",
               "cycle",
               "status"
-            ]
+            ],
+            "description": "on = power on; off = power off; reset = reset; cycle = power off then back on as one job; status = non-destructive query of the current state."
           },
           "force": {
             "type": "boolean",
             "default": false,
-            "description": "When false, attempt graceful shutdown/reset first; when true, cut power immediately."
+            "description": "When false (default), the Node requests a graceful shutdown/reset first and waits up to a bounded grace period (default 10 s; MUST NOT exceed 30 s) before reporting; when true, the Node cuts power / asserts reset immediately. Valid only with action off, reset, or cycle (schema; force: true with on/status is invalid, TRN101)."
           },
           "boot_device": {
             "type": "string",
@@ -2759,7 +3580,8 @@
               "cd",
               "pxe",
               "bios"
-            ]
+            ],
+            "description": "Boot device override for the next boot: disk | cd | pxe | bios. Valid only with action on, reset, or cycle; with off or status the request is invalid (TRN101 INVALID_REQUEST)."
           }
         },
         "required": [
@@ -2788,6 +3610,29 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "properties": {
+                "boot_device": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "boot_device"
+              ]
+            },
+            "then": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "on",
+                    "reset",
+                    "cycle"
+                  ]
+                }
+              }
+            }
           }
         ]
       },
@@ -2801,7 +3646,8 @@
               "off",
               "transitioning",
               "unknown"
-            ]
+            ],
+            "description": "State after the action: on | off | transitioning | unknown. transitioning means the request was accepted and the target is still changing when the result is produced (e.g. a force: false graceful attempt whose grace period expired, or a forced cut whose effect is not yet observable); the result is terminal and callers poll again with action status. unknown when the state cannot be determined."
           }
         },
         "required": [
@@ -2867,8 +3713,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Generic inference/completion (model, messages or prompt, params?, stream?); streams via events; all quota, billing and concurrency are enforced by the Node (SYS802 on exhaustion; open result.usage object). Note: result.usage is a sibling of result.output in the job result envelope.",
-      "summary_ja": "汎用推論・生成（model、messages または prompt、任意で params / stream）。イベントでストリーム出力し、クォータ・課金・同時実行はすべて Node が管理（上限超過は SYS802、消費量は任意の result.usage）。 注: result.usage はジョブ結果エンベロープで output と兄弟フィールド。",
+      "summary": "Generic inference/completion (model, messages or prompt, params?, stream?); all quota, billing and concurrency are enforced by the Node (SYS802 on exhaustion; open result.usage object, a sibling of result.output in the job result envelope). With stream: true the text arrives only in model_delta events (final event carries finish_reason) and result.output repeats the full text and finish_reason.",
+      "summary_ja": "汎用推論・生成（model、messages または prompt、任意で params / stream）。クォータ・課金・同時実行はすべて Node が管理（上限超過は SYS802、消費量は任意の result.usage。ジョブ結果エンベロープで output と兄弟フィールド）。stream: true ではテキストは model_delta イベントだけで届き（最終イベントに finish_reason）、result.output に全文と finish_reason を繰り返す。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -2941,7 +3787,8 @@
           },
           "stream": {
             "type": "boolean",
-            "default": false
+            "default": false,
+            "description": "false (default): no model_delta events; result.output.text carries the completion. true: text is delivered only in model_delta events (delta chunks); the final model_delta carries finish_reason, and result.output.text MUST equal the concatenation of all delta values in seq order with result.output.finish_reason equal to that finish_reason."
           }
         },
         "required": [
@@ -2964,31 +3811,28 @@
         "type": "object",
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "The generated text; the empty string is allowed (empty completion, or cancellation/failure before any text). When streamed via model_delta events it MUST equal the concatenation of all delta values in seq order."
           },
           "finish_reason": {
             "type": "string",
             "minLength": 1,
-            "description": "Recommended values: stop, length, content_filter, cancelled, error."
+            "description": "Recommended values: stop, length, content_filter, tool_calls, cancelled, error. With stream: true it MUST equal the finish_reason of the final model_delta event (cancelled on mid-stream cancellation, error on Node-side failure)."
           }
         },
         "anyOf": [
           {
             "required": [
               "text"
-            ],
-            "properties": {
-              "text": {
-                "minLength": 1
-              }
-            }
+            ]
           },
           {
             "required": [
               "finish_reason"
             ]
           }
-        ]
+        ],
+        "description": "Result object of std.model.generate. At least one of text or finish_reason is present. stream: false: text MUST be present (may be the empty string) and finish_reason SHOULD be present. stream: true: text MUST equal the concatenation of all model_delta delta values in seq order (empty string when no delta was emitted) and finish_reason MUST equal the finish_reason of the final model_delta event (cancelled on mid-stream cancellation, error on failure). Empty completions are valid: text may be \"\" (no minLength)."
       }
     }
   ],

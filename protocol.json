@@ -2,10 +2,10 @@
   "schema_version": "0.1",
   "protocol": "Suzume Node Protocol",
   "protocol_major": 0,
-  "protocol_minor": 1,
+  "protocol_minor": 2,
   "spec_patch": 0,
   "release_status": "official",
-  "spec_release": "v0.1.0",
+  "spec_release": "v0.2.0",
   "spec_date": "2026-12-29",
   "base_path_template": "/node/v{major}",
   "wire_header": "Node-Protocol",
@@ -178,7 +178,7 @@
         "type": "string",
         "maxLength": 128,
         "pattern": "^(?:std|dev)\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+$|^x\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+){2,}$",
-        "description": "3-prefix identifier (std.*, dev.*, or x.<reverse-domain>.<name> with >=3 dot-separated segments)."
+        "description": "3-prefix identifier (std.*, dev.*, or x.<reverse-domain>.<action> with >=4 dot-separated segments, e.g. x.dev.google.action)."
       },
       "limits": {
         "type": "object",
@@ -198,6 +198,35 @@
           "frame_max_bytes": {
             "type": "integer",
             "minimum": 1
+          },
+          "pre_signature_body_max_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pending_pairing_max": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "heartbeat_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "poll_wait_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "offline_stop_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "live_rate_limit_per_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "storage_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Optional total content storage quota enforced by the Server for PUT /content (DAT605)."
           }
         },
         "required": [
@@ -205,7 +234,8 @@
           "content_max_bytes",
           "chunk_max_bytes",
           "frame_max_bytes"
-        ]
+        ],
+        "description": "Discovery limits. The four required keys are always present; a Server SHOULD also include the remaining default_limits keys and MAY include storage_max_bytes (DAT605 storage quota)."
       },
       "actor": {
         "type": "object",
@@ -225,7 +255,9 @@
             ]
           },
           "overlay": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the actor requires a visible input indicator. Defaults to false. A Server MUST NOT send overlay: true unless the Node declared features[\"std.input.overlay\"] = true (manifest features{}, heartbeat, or std.node.info). When overlay is true and the indicator cannot be shown, the Node fails closed for both std.input.send and std.input.send_screen: OPS706 on a locked/secure desktop, OPS709 when the Node lacks overlay capability (feature absent/false, headless or KVM without overlay)."
           }
         },
         "required": [
@@ -284,6 +316,11 @@
               "type": "string",
               "pattern": "^[0-9]+\\.[0-9]+$"
             }
+          },
+          "storage_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Present on DAT605 when the receiving side's storage quota is known."
           }
         },
         "required": [
@@ -371,14 +408,16 @@
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "description": "Optional allow-list of operation-name patterns exposed through this target (exact operation name or trailing-* glob, e.g. \"std.fs.*\"). Absent or empty: all operations in the Node manifest are available through the target. A job carrying this target_id may invoke only matching operations; a non-matching job is refused by the Server and rejected by the Node ack with OPS709."
           },
           "mounts": {
             "type": "array",
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "description": "Optional list of mount points available through this target; each value MUST equal a mount declared in manifest.mounts[]. Absent or empty: all manifest mounts. A job carrying this target_id may use only these mounts for std.fs.* args."
           }
         },
         "required": [
@@ -408,29 +447,34 @@
             "type": "string",
             "enum": [
               "ro",
-              "rw",
-              "append"
-            ]
+              "rw"
+            ],
+            "description": "Mount access mode. ro: read-only; any mutating std.fs.* operation (write, mkdir, move, delete) fails with OPS715. rw: full read/write (create, modify, delete, move within the mount). (The earlier, undefined \"append\" value is removed in this specification; access is ro or rw only.)"
           },
           "allowed_mime": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Optional MIME allow-list for files on this mount (case-insensitive type/subtype patterns with * wildcards, e.g. text/*, image/*, */*; parameters such as charset are ignored). Default when absent: [\"*/*\"] (all types allowed). Enforced on std.fs.write uploads (args.content.mime_type) and std.fs.read downloads; a disallowed type fails with OPS718."
           },
           "backend": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Optional implementation-defined storage backend identifier (e.g. \"local\", \"smb\", \"sftp\", \"virtual\"). Informational for Server UIs only; the Server MUST NOT depend on specific values. Default: \"local\"."
           },
           "max_file_bytes": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Optional maximum size of a single file on this mount in bytes; 0 or absent means no mount-specific limit (discovery content_max_bytes still applies). A std.fs.write that would exceed it and a std.fs.read of a file larger than it fail with OPS719."
           },
           "supports_if_match": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Optional: whether std.fs.write with if_mode=\"if_match\" is supported on this mount. Default: false. When false, if_mode=\"if_match\" fails with OPS718 UNSUPPORTED_PARAMETER."
           },
           "supports_symlinks": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Optional: whether symlinks/junctions exist or may be followed on this mount. Default: false. When false, any access that resolves through a symlink fails with OPS702 and no std.fs.* operation creates symlinks."
           }
         },
         "required": [
@@ -478,14 +522,16 @@
                 },
                 "type": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "description": "Resource kind used for approval scoping (requester_id, node_id, operation, resource). Standard values: path (file/directory path), process (executable/command), screen (screen/window capture surface), input (keyboard/mouse target), clipboard, device (hardware device such as KVM power or sensor), model (AI model identifier), network (remote endpoint/URL). Custom types MUST follow the three-prefix naming rule (e.g. x.io.github.alice.gpu). arg names the input-schema property that carries the resource value."
                 }
               },
               "required": [
                 "arg",
                 "type"
               ]
-            }
+            },
+            "description": "Optional list of resources an operation touches, used for approval scoping (§10). When omitted, approvals scope to (requester_id, node_id, operation) only."
           },
           "exclusive": {
             "type": [
@@ -602,7 +648,8 @@
               ]
             }
           }
-        ]
+        ],
+        "description": "E2EE capability and policy of one peer (Node or Server). The policy combination matrix is symmetric (§5). When supported is false, policy MUST be off; when supported is true, policy may be off, prefer, or require."
       },
       "disabled_entry": {
         "type": "object",
@@ -646,7 +693,8 @@
         "properties": {
           "seq": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "Monotonic event sequence number per job, starting at 1."
           },
           "type": {
             "type": "string",
@@ -655,24 +703,28 @@
               "progress",
               "model_delta",
               "log"
-            ]
+            ],
+            "description": "Event kind. Fields allowed per type: output (stream, data, encoding, charset, charset_source), progress (current, total, message), log (exactly one of message or data), model_delta (delta, finish_reason)."
           },
           "stream": {
             "type": "string",
             "enum": [
               "stdout",
               "stderr"
-            ]
+            ],
+            "description": "Required when type=\"output\" (stdout or stderr). Ignored and omitted for other types."
           },
           "encoding": {
             "type": "string",
             "enum": [
               "utf8",
               "base64"
-            ]
+            ],
+            "description": "How data is represented for type=\"output\" (and type=\"log\" when data is used): \"utf8\" = data is already-decoded UTF-8 text; \"base64\" = data is base64 of raw bytes in the declared charset. Omitted means \"utf8\". Ignored for model_delta."
           },
           "charset": {
-            "type": "string"
+            "type": "string",
+            "description": "Charset of the raw bytes (encoding=base64) or source charset of the text (encoding=utf8). For output events produced with output_encoding=\"utf-8\" (or a named charset) this is \"utf-8\" with charset_source=\"forced\"."
           },
           "charset_source": {
             "type": "string",
@@ -681,32 +733,121 @@
               "os_default",
               "detected",
               "forced"
-            ]
+            ],
+            "description": "Origin of charset: declared (declared by the caller or operation args), os_default (Node OS default charset), detected (detected by the Node, e.g. BOM), forced (Node transcoded to the requested output_encoding)."
           },
           "data": {
-            "type": "string"
+            "type": "string",
+            "description": "Payload bytes/text: output text/bytes for type=\"output\"; log text/bytes for type=\"log\" when message is not used. MUST NOT be used on model_delta."
           },
           "delta": {
             "type": "string",
-            "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data on the same event)."
+            "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data or message on the same event; an empty string is allowed, e.g. on a final cancelled event). The concatenation of all delta values in seq order is the generated text reported in result.output.text for std.model.generate (empty string when no delta was emitted)."
           },
           "finish_reason": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "type=\"model_delta\" only: non-empty reason (e.g. stop, length, content_filter, tool_calls, cancelled, error) sent on the final model_delta event of a generation. Absent on intermediate deltas; no further model_delta follows an event carrying finish_reason. For std.model.generate the final job result repeats it as result.output.finish_reason (cancelled on mid-stream cancellation, error on failure)."
           },
           "current": {
-            "type": "number"
+            "type": "number",
+            "description": "type=\"progress\": current progress value, a non-negative number in an operation-defined unit (bytes, items, or percentage points when total is 100). No fixed unit."
           },
           "total": {
-            "type": "number"
+            "type": "number",
+            "description": "type=\"progress\": total value in the same unit as current; omitted or 0 when unknown. When total > 0, current MUST NOT exceed total."
           },
           "message": {
-            "type": "string"
+            "type": "string",
+            "description": "type=\"log\": UTF-8 log line (exactly one of message or data MUST be present). type=\"progress\": optional human-readable status text. Not used by output or model_delta."
           }
         },
         "required": [
           "seq",
           "type"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "output"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "stream",
+                "data"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "log"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "anyOf": [
+                {
+                  "required": [
+                    "message"
+                  ]
+                },
+                {
+                  "required": [
+                    "data"
+                  ]
+                }
+              ],
+              "not": {
+                "required": [
+                  "message",
+                  "data"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "model_delta"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "delta"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "data"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "message"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
         ]
       },
       "node_event": {
@@ -750,12 +891,143 @@
           "type",
           "timestamp"
         ]
+      },
+      "security_advisory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^SNP-SA-[0-9]{4}-[0-9]{3}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "low",
+              "moderate",
+              "high",
+              "critical"
+            ]
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "affected_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fixed_in": {
+            "type": "string",
+            "description": "Spec release that carries the fix/disable (v<major>.<minor>.<patch>)."
+          },
+          "disabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/disabled_entry"
+            }
+          },
+          "summary_en": {
+            "type": "string"
+          },
+          "summary_ja": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "severity",
+          "published_at",
+          "affected_versions",
+          "fixed_in",
+          "disabled",
+          "url"
+        ]
+      },
+      "signed_bundle": {
+        "type": "object",
+        "description": "Reference to the official signed protocol bundle (the release protocol.json asset signed with the protocol release Ed25519 key). Discovery security fields MUST be confirmed against it (§3, §13).",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HTTPS URL of the signed bundle bytes (the release protocol.json asset)."
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256_ref"
+          },
+          "sig_url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HTTPS URL of the detached Ed25519 signature (release asset *.sig: the 64-byte signature over the exact bundle bytes)."
+          },
+          "key_id": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "sha256:<lowercase hex> of SHA-256 over the exact PEM bytes of keys/Suzume-Node-Protocol.pub.pem (same value as PUBLIC_KEY_SHA256.txt)."
+          },
+          "public_key_url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HTTPS URL of the PEM release public key at the same release tag."
+          }
+        },
+        "required": [
+          "url",
+          "sha256",
+          "sig_url",
+          "key_id"
+        ]
+      },
+      "feature_flags": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "#/$defs/prefixed_name"
+        },
+        "additionalProperties": {
+          "type": "boolean"
+        },
+        "description": "Boolean capability/feature map. Keys follow the 3-prefix naming rule (std.*, dev.*, x.*; e.g. std.input.overlay). The Node declares the same map in manifest features{} (§7), heartbeat features (§6) and std.node.info features. Standard flag: std.input.overlay = the Node can visibly display the actor.overlay indicator; when it is false or absent the Server MUST NOT send actor.overlay: true, and a Node that receives actor.overlay: true anyway fails closed with OPS709 (or OPS706 on a locked/secure desktop) for both std.input.send and std.input.send_screen."
+      },
+      "node_limits": {
+        "type": "object",
+        "description": "Node-side limits declared by the Node (manifest.limits and heartbeat.limits). All optional; when absent, the discovery limits / protocol default_limits apply.",
+        "properties": {
+          "content_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum plaintext size of one /content transfer the Node accepts or produces."
+          },
+          "chunk_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum plaintext bytes per /content chunk the Node accepts."
+          },
+          "frame_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum live frame size the Node sends or accepts."
+          },
+          "screenshot_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum encoded screenshot size the Node produces; a larger max_bytes request fails with OPS719."
+          }
+        }
       }
     },
     "endpoints": {
       "discovery_response": {
         "type": "object",
-        "description": "GET /.well-known/suzume-node (200 OK, unsigned)",
+        "description": "GET /.well-known/suzume-node (200 OK). The HTTP response itself is unsigned; security-relevant fields MUST be confirmed against the signed bundle referenced by signed_bundle (§3).",
         "properties": {
           "protocol_versions": {
             "type": "array",
@@ -807,6 +1079,16 @@
             "items": {
               "$ref": "#/$defs/disabled_entry"
             }
+          },
+          "security_advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/security_advisory"
+            },
+            "description": "Public security advisories (SNP-SA-YYYY-NNN) applicable to this Server's disabled entries and offered protocol versions; MUST match the verified signed bundle."
+          },
+          "signed_bundle": {
+            "$ref": "#/$defs/signed_bundle"
           },
           "limits": {
             "$ref": "#/$defs/limits"
@@ -870,7 +1152,7 @@
       },
       "pair_response": {
         "type": "object",
-        "description": "POST /node/v0/pair 201 response (signed by Server)",
+        "description": "POST /node/v0/pair 201 response. Signed with the server_key carried in this body (keyid = its RFC 7638 thumbprint); no signature;req binding because the request is unsigned. The Node MUST verify this signature against server_key before using the body. server_key is pinned only after the human confirms the confirmation code computed over this exact server_key (§3).",
         "properties": {
           "pairing_id": {
             "type": "string",
@@ -912,16 +1194,16 @@
       },
       "pair_status_response": {
         "type": "object",
-        "description": "GET /node/v0/pair/{id} 200 response (signed by node_key)",
+        "description": "GET /node/v0/pair/{id} 200 response (signed by node_key). Only a live pairing returns 200: status pending, approved or denied. An expired or discarded pairing (commitment/reveal mismatch, or 3 mismatched confirmation-code attempts) returns 410 AUT206 instead of a status body. Supports the long-poll query parameter ?wait=<sec> (0..poll_wait_sec, default 0; larger values clamped); on timeout the Server returns 200 with the current status (pending).",
         "properties": {
           "status": {
             "type": "string",
             "enum": [
               "pending",
               "approved",
-              "denied",
-              "expired"
-            ]
+              "denied"
+            ],
+            "description": "pending while awaiting an administrator/human decision; approved and denied are terminal (a denied pairing is never reopened)."
           },
           "node_id": {
             "type": "string",
@@ -1069,7 +1351,7 @@
       },
       "heartbeat_request": {
         "type": "object",
-        "description": "POST /node/v0/heartbeat request",
+        "description": "POST /node/v0/heartbeat request. SHOULD carry software/platform on every heartbeat so the Server can display the current Node version and platform after pairing and after self-updates.",
         "properties": {
           "stopped": {
             "type": "boolean"
@@ -1088,16 +1370,63 @@
             "properties": {
               "cpu_percent": {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Percent of total CPU capacity, 0..100."
               },
               "mem_used": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Used physical memory in bytes (not KiB)."
               },
               "mem_total": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Total physical memory in bytes (not KiB)."
               }
+            },
+            "description": "Resource metrics. cpu_percent is 0..100 (percent of total CPU capacity); mem_used and mem_total are in bytes (integer, e.g. 4200000000 = ~4 GiB used)."
+          },
+          "software": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Node software version string (same format as POST /pair software, e.g. \"suzume-node/0.2.0\"). SHOULD be sent in every heartbeat and MUST be sent when it changes (after self-update)."
+          },
+          "platform": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Node platform string \"<os>/<arch>\" (e.g. \"windows/amd64\"). SHOULD be sent in every heartbeat."
+          },
+          "elevated": {
+            "type": "boolean",
+            "description": "True when the Node process currently runs with elevated/administrator privileges."
+          },
+          "features": {
+            "$ref": "#/$defs/feature_flags",
+            "description": "Optional Node capability flags (e.g. std.input.overlay). See feature_flags."
+          },
+          "limits": {
+            "$ref": "#/$defs/node_limits",
+            "description": "Optional Node-side limits."
+          },
+          "targets": {
+            "type": "array",
+            "description": "Optional availability of each manifest target. A Node that declares targets[] SHOULD report every target (online true/false) in each heartbeat; a target not reported online is treated as offline (SYS804 for jobs targeting it).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "online": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "online"
+              ]
             }
           }
         },
@@ -1113,7 +1442,8 @@
             "type": "boolean"
           },
           "manifest_required": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "When true the Server has no usable manifest for this Node (never received it, or Server state was lost) and requires a full PUT /node/v0/manifest immediately: the Node MUST send it before the next heartbeat and MUST NOT accept jobs until it has. Approval status of operations/docs is polled with GET /node/v0/manifest, not via this flag."
           },
           "server_time": {
             "$ref": "#/$defs/rfc3339_utc"
@@ -1159,7 +1489,7 @@
       },
       "manifest_put_request": {
         "type": "object",
-        "description": "PUT /node/v0/manifest request (replaces full manifest atomically)",
+        "description": "PUT /node/v0/manifest request (replaces the full manifest atomically). GET /node/v0/manifest returns the same status document as the PUT response so a Node can poll operation/doc approval status.",
         "properties": {
           "targets": {
             "type": "array",
@@ -1184,6 +1514,14 @@
             "items": {
               "$ref": "#/$defs/manifest_doc"
             }
+          },
+          "features": {
+            "$ref": "#/$defs/feature_flags",
+            "description": "Optional Node capability flags (e.g. std.input.overlay for overlay readiness). See feature_flags."
+          },
+          "limits": {
+            "$ref": "#/$defs/node_limits",
+            "description": "Optional Node-side limits (e.g. screenshot/content maximum sizes)."
           }
         },
         "required": [
@@ -1192,7 +1530,7 @@
       },
       "manifest_put_response": {
         "type": "object",
-        "description": "PUT /node/v0/manifest 200 response",
+        "description": "PUT /node/v0/manifest and GET /node/v0/manifest 200 response (per-operation and per-doc approval status).",
         "properties": {
           "manifest_hash": {
             "$ref": "#/$defs/sha256_ref"
@@ -1260,7 +1598,7 @@
       },
       "jobs_poll_response": {
         "type": "object",
-        "description": "GET /node/v0/jobs 200 response (204 when empty)",
+        "description": "GET /node/v0/jobs 200 response (204 when there are no jobs or cancellations). Long-poll query parameter ?wait=<sec> (0..poll_wait_sec, default 0 = immediate; larger values are clamped to poll_wait_sec): the Server holds the request until a job or cancellation is available or the wait elapses, and returns 204 on timeout with nothing to deliver.",
         "properties": {
           "jobs": {
             "type": "array",
@@ -1288,11 +1626,15 @@
                 },
                 "timeout_sec": {
                   "type": "integer",
-                  "minimum": 1
+                  "minimum": 1,
+                  "maximum": 86400,
+                  "description": "Execution time limit of the job in seconds, 1..86400. Counts execution only (from the Node starting the job after a 204 ack), not queue or ack wait time. On expiry the Node terminates the job's process tree, releases locks/inputs, and reports state=\"failed\" with result.error JOB504."
                 },
                 "ack_within_sec": {
                   "type": "integer",
-                  "minimum": 1
+                  "minimum": 1,
+                  "maximum": 300,
+                  "description": "Seconds from delivery (this GET /jobs response) for the Node to POST /ack, 1..300. The Server MUST NOT redispatch the job before the deadline; a job still unacked at the deadline is expired before ack and becomes eligible for redispatch, and a later ack returns 409 JOB506."
                 },
                 "actor": {
                   "$ref": "#/$defs/actor"
@@ -1323,7 +1665,7 @@
       },
       "job_ack_request": {
         "type": "object",
-        "description": "POST /node/v0/jobs/{id}/ack request (204 on success)",
+        "description": "POST /node/v0/jobs/{id}/ack request. 204 on success (accepted true); NEVER begin execution before receiving 204. 409 with the HTTP error envelope when the job cannot be accepted: JOB505 JOB_CANCELLED (the job was cancelled before the ack was processed — including a cancellation in the same GET /jobs response; cancel wins over ack) or JOB506 JOB_EXPIRED (the ack_within_sec deadline passed; the job is eligible for redispatch). Execution-time refusals use accepted=false with error (e.g. OPS709, JOB502, JOB503, TRN101, AUT207).",
         "properties": {
           "accepted": {
             "type": "boolean"
@@ -1387,7 +1729,7 @@
       },
       "job_result_request": {
         "type": "object",
-        "description": "POST /node/v0/jobs/{id}/result request (204 on success)",
+        "description": "POST /node/v0/jobs/{id}/result request (204 on success; identical replay 204; conflicting payload 409 TRN107). Terminal-state error convention: failed REQUIRES error (timeout = state failed + JOB504 + output.timed_out where defined; non-zero exit = state failed + OPS708); cancelled REQUIRES error.code JOB505; unknown MUST omit error. Event ordering: the Server accepts the result only when events 1..last_seq are contiguously received, otherwise it rejects it atomically with 409 JOB501 (last_seq = the Server's last contiguous seq).",
         "properties": {
           "state": {
             "type": "string",
@@ -1396,23 +1738,27 @@
               "failed",
               "cancelled",
               "unknown"
-            ]
+            ],
+            "description": "Terminal job state. succeeded: error MUST be omitted. failed: error REQUIRED. cancelled: error REQUIRED with code JOB505 (JOB_CANCELLED). unknown: error MUST be omitted; submitted by the Node when it cannot determine the outcome of an acked job, or set by the Server when a lock lease expires (§7)."
           },
           "last_seq": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Highest seq the Node generated for this job (0 when none). The Server rejects the result with 409 JOB501 until every event 1..last_seq has been received contiguously. After acceptance, events with seq > last_seq are rejected with 409 JOB501."
           },
           "output": {
             "type": "object"
           },
           "error": {
-            "$ref": "#/$defs/error_object"
+            "$ref": "#/$defs/error_object",
+            "description": "Required when state=\"failed\" (JOB504 on timeout, OPS708 on non-zero exit, etc.) and when state=\"cancelled\" (code must be JOB505). MUST be omitted for state=\"unknown\" and state=\"succeeded\"."
           },
           "usage": {
             "$ref": "#/$defs/result_usage"
           },
           "truncated": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Node-reported: true when the Node did not deliver all events it generated for the job (event delivery only, not operation output truncation such as std.shell.exec output.truncated). Server-side event head-drop is recorded by the Server as server_truncated on its own job record and is never written into this field. Absent or false: all events were sent."
           }
         },
         "required": [
@@ -1432,15 +1778,82 @@
           "required": [
             "error"
           ]
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "cancelled"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "properties": {
+                    "code": {
+                      "const": "JOB505"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "succeeded"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ]
       },
       "live_frame_meta": {
         "type": "object",
-        "description": "Decoded JSON payload of Node-Frame-Meta (plaintext header or E2EE length-prefixed meta).",
+        "description": "Decoded JSON payload of Node-Frame-Meta (plaintext header or E2EE length-prefixed meta). In plaintext mode the header value is unpadded base64url UTF-8 JSON capped at 16 KiB (16384 bytes; the Node truncates window_title/app on a UTF-8 boundary to fit). In E2EE mode the meta JSON preceded by the 4-byte big-endian length is capped at 16 KiB. Required per frame: capture_id, width, height, actual_capture_mode; rect and coord_space describe the geometry used by std.input.send / std.input.send_screen.",
         "properties": {
           "capture_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Capture identifier for this stream; required in every frame's meta (only the terminal live result omits capture_id)."
           },
           "width": {
             "type": "integer",
@@ -1453,13 +1866,16 @@
             "maximum": 16384
           },
           "rect": {
-            "$ref": "#/$defs/rect"
+            "$ref": "#/$defs/rect",
+            "description": "Captured area in coord_space (same semantics as the single-capture std.desktop.screenshot rect)."
           },
           "window_title": {
-            "type": "string"
+            "type": "string",
+            "description": "Window title (optional). The Node truncates it on a UTF-8 boundary so the encoded meta fits 16 KiB."
           },
           "app": {
-            "type": "string"
+            "type": "string",
+            "description": "Application name (optional). Truncated if needed to fit the 16 KiB meta limit."
           },
           "mime_type": {
             "type": "string",
@@ -1468,18 +1884,40 @@
               "image/png",
               "image/webp"
             ],
-            "description": "Image media type. REQUIRED in E2EE mode where Content-Type is application/suzume-node-e2ee."
+            "description": "Image media type (image/jpeg | image/png | image/webp). REQUIRED in E2EE mode where Content-Type is application/suzume-node-e2ee. In plaintext mode the HTTP Content-Type carries the media type and this field is optional (informational)."
+          },
+          "actual_capture_mode": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+$",
+            "description": "Backend actually used for the live frames: a known value (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer) or an implementation-defined name matching ^[a-z0-9_.-]+$. Required in every live frame meta (the same value in every frame of a job)."
+          },
+          "capture_fallback_reason": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+$",
+            "description": "Present when the live stream fell back from the requested capture_mode; same recommended vocabulary as the single-capture result (wgc_unsupported, wgc_denied, wgc_timeout, wgc_capture_failed, wgc_backoff, backend_unsupported, backend_denied, backend_timeout, backend_failed, auto_no_backend, policy_disabled). Other lowercase names matching ^[a-z0-9_.-]+$ are allowed."
+          },
+          "coord_space": {
+            "type": "string",
+            "enum": [
+              "physical_virtual_desktop",
+              "logical_points",
+              "dp",
+              "framebuffer"
+            ],
+            "default": "physical_virtual_desktop",
+            "description": "Coordinate space of rect and of pixel coordinates passed to std.input.send / std.input.send_screen (same values as std.desktop.screenshot coord_space)."
           }
         },
         "required": [
           "capture_id",
           "width",
-          "height"
+          "height",
+          "actual_capture_mode"
         ]
       },
       "approval_create_request": {
         "type": "object",
-        "description": "POST /node/v0/requests request",
+        "description": "POST /node/v0/requests request (201 new, 200 idempotent replay). type=\"approval\": options is REQUIRED (minItems 1, at least one allow option and one reject option, unique ids) and input_schema MUST be omitted. type=\"input\": input_schema is REQUIRED and options MUST be omitted. Schema violations return 400 TRN101.",
         "properties": {
           "request_key": {
             "type": "string",
@@ -1491,7 +1929,8 @@
             "enum": [
               "approval",
               "input"
-            ]
+            ],
+            "description": "approval: human approves/denies via options[]. input: human answers via value conforming to input_schema."
           },
           "job_id": {
             "type": [
@@ -1528,7 +1967,8 @@
             "type": "object"
           },
           "input_schema": {
-            "type": "object"
+            "type": "object",
+            "description": "Required for type=\"input\" (JSON Schema of the expected answer); MUST be omitted for type=\"approval\"."
           },
           "options": {
             "type": "array",
@@ -1546,7 +1986,8 @@
                     "allow_session",
                     "reject_once",
                     "reject_always"
-                  ]
+                  ],
+                  "description": "allow_once: allow this request only. allow_session: allow the same approval scope (requester_id, node_id, operation, resource) for the same session.id until the session ends or is revoked — never another session or scope; without a session it behaves as allow_once. reject_once: reject this request. reject_always: reject that approval scope for the same session and requester until revoked."
                 },
                 "label": {
                   "type": "string",
@@ -1558,7 +1999,8 @@
                 "kind",
                 "label"
               ]
-            }
+            },
+            "description": "Required for type=\"approval\" (minItems 1) and forbidden for type=\"input\". At least one allow option (allow_once or allow_session) and at least one reject option (reject_once or reject_always) MUST be present; option ids MUST be unique within the request. The resolved response's option_id must equal one of these ids."
           },
           "timeout_sec": {
             "type": "integer",
@@ -1572,21 +2014,87 @@
           "type",
           "title"
         ],
-        "if": {
-          "properties": {
-            "type": {
-              "const": "input"
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "approval"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "options"
+              ],
+              "properties": {
+                "options": {
+                  "minItems": 1,
+                  "allOf": [
+                    {
+                      "contains": {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "allow_once",
+                              "allow_session"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "reject_once",
+                              "reject_always"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "input_schema": false
+              }
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "options"
+                ]
+              }
             }
           },
-          "required": [
-            "type"
-          ]
-        },
-        "then": {
-          "required": [
-            "input_schema"
-          ]
-        }
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "input"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "input_schema"
+              ]
+            }
+          }
+        ]
       },
       "approval_create_response": {
         "type": "object",
@@ -1613,7 +2121,7 @@
       },
       "approval_status_response": {
         "type": "object",
-        "description": "GET /node/v0/requests/{id} 200 response",
+        "description": "GET /node/v0/requests/{id} 200 response. Supports the long-poll query parameter ?wait=<sec> (0..poll_wait_sec, default 0; larger values clamped); on timeout the Server returns 200 with the current state (e.g. pending). GET is idempotent: a terminal state (resolved, expired, cancelled) is returned unchanged on every repeated read.",
         "properties": {
           "state": {
             "type": "string",
@@ -1622,13 +2130,17 @@
               "resolved",
               "expired",
               "cancelled"
-            ]
+            ],
+            "description": "pending | resolved (the human answered) | expired (timeout_sec elapsed with no answer) | cancelled (withdrawn with DELETE). resolved, expired and cancelled are terminal and never change."
           },
           "option_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Present when state=\"resolved\" and the request type is \"approval\": REQUIRED and MUST equal one of the request's options[].id. For type=\"approval\", a resolved response whose option_id is missing, unknown, or names a non-allow (reject_*) option MUST be treated as denied."
           },
-          "value": {}
+          "value": {
+            "description": "Present when state=\"resolved\" and the request type is \"input\": the human's answer conforming to the request's input_schema. Input requests have no allow options; the allow-option (deny-by-default) rule applies to type=\"approval\" only and does not apply to input answers."
+          }
         },
         "required": [
           "state"

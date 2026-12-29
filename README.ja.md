@@ -11,7 +11,7 @@
 
 > 📜 **Suzume Node Protocol** は、PC・スマートフォン・KVM・ローカル LLM・マイコンブリッジなどあらゆる端末やサービスを、外向き接続だけで SuzumeMCP Server に安全に接続し、機能（`operations[]`）を自己申告するためのオープン仕様です。
 >
-> リリース **`v0.1.0`**（ワイヤー版 `Node-Protocol: 0.1`、基準パス `/node/v0`）。
+> リリース **`v0.2.0`**（ワイヤー版 `Node-Protocol: 0.2`、基準パス `/node/v0`）。
 
 ## ✨ Suzume Node Protocol とは
 
@@ -27,8 +27,8 @@
 | 対象 | 形式 | 本リリース |
 | :--- | :--- | :--- |
 | URL 基準パス | `/node/v{major}` | `/node/v0` |
-| ワイヤーヘッダー | `Node-Protocol: {major}.{minor}` | `Node-Protocol: 0.1` |
-| 仕様タグ／Release | `v{major}.{minor}.{patch}` | `v0.1.0` |
+| ワイヤーヘッダー | `Node-Protocol: {major}.{minor}` | `Node-Protocol: 0.2` |
+| 仕様タグ／Release | `v{major}.{minor}.{patch}` | `v0.2.0` |
 
 - 🔒 同一 major の minor 更新は**後方互換**（機能追加・非推奨化を記録し、非推奨機能は生かしたまま）。
 - 💥 破壊的変更は**新しい major**（例: `/node/v1`）で行います。patch は誤字・明確化・翻訳・緊急セキュリティ停止のみで、ワイヤー互換を変えません。
@@ -39,7 +39,7 @@
 
 | ファイル | 内容 |
 | :--- | :--- |
-| 📜 [`SPEC.md`](SPEC.md) | **英語正本仕様**（リリース `v0.1.0`） |
+| 📜 [`SPEC.md`](SPEC.md) | **英語正本仕様**（リリース `v0.2.0`） |
 | 📖 [`SPEC.ja.md`](SPEC.ja.md) | **日本語版仕様**（併設版） |
 | 🧭 [`protocol.json`](protocol.json) | プロトコル版、基準パステンプレート、トランスポート、署名アルゴリズム、E2EE スイート、既定上限、`disabled[]` キルスイッチ、`security_advisories[]` |
 | 🧩 [`operations.json`](operations.json) | 全標準 `std.*` 操作の `status`・`since`・`risk`・`exclusive`・`idempotent`・`cancellable`・要約・JSON Schema |
@@ -49,7 +49,7 @@
 
 - ✍️ リリースは **Ed25519** 署名＋**`SHA256SUMS.txt`** での公開を推奨。実装は自動追従時に検証できます。
 - 🤖 **自動追従の範囲**: 同一 major 内の非破壊 minor/patch と `disabled[]` キルスイッチ更新のみ。**major の自動跨ぎは禁止**、プレリリース／ドラフトも自動追従禁止です。
-- 📡 外部変更の広告は 2 箇所だけ: 接続前は `GET /.well-known/suzume-node`（`protocol_versions[]`・`transports[]`・`sig_algs[]`・`e2ee_suites[]`・`experimental_features{}`・`disabled[]`）、接続後は `heartbeat` のフラグ（`security_reload: true` / `protocol_reload: true`）。
+- 📡 外部変更の広告は 2 箇所だけ: 接続前は `GET /.well-known/suzume-node`（`protocol_versions[]`・`transports[]`・`sig_algs[]`・`e2ee_suites[]`・`experimental_features{}`・`disabled[]`・`security_advisories[]`・`signed_bundle`）、接続後は `heartbeat` のフラグ（`security_reload: true` / `protocol_reload: true`）。署名なしの discovery は `signed_bundle` が指す Ed25519 署名済みリリースバンドルで裏付けます。
 
 ## 🔗 関連リンク
 
