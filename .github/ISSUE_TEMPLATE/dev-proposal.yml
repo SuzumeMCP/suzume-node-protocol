@@ -1,0 +1,70 @@
+name: New dev.* feature proposal
+description: Propose a new experimental dev.* operation before it is considered for std.* promotion.
+title: "[proposal] dev."
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `dev.*` operations are experimental, default OFF, and MUST NOT be enabled in
+        production/stable builds. Promotion to `std.*` is a separate step.
+  - type: input
+    id: operation_name
+    attributes:
+      label: Proposed dev.* operation name
+      description: "Use lowercase [a-z0-9._-], at least 3 dot-separated segments, max 128 characters."
+      placeholder: "dev.example.action"
+    validations:
+      required: true
+  - type: textarea
+    id: purpose
+    attributes:
+      label: Purpose and use case
+      description: What problem does this solve, and for whom?
+    validations:
+      required: true
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk level
+      options:
+        - read
+        - write
+        - destructive
+    validations:
+      required: true
+  - type: textarea
+    id: io_schema
+    attributes:
+      label: I/O schema draft
+      description: Draft JSON Schema for input_schema and output_schema.
+      placeholder: |
+        input_schema:
+        { ... }
+        output_schema:
+        { ... }
+    validations:
+      required: true
+  - type: input
+    id: error_codes
+    attributes:
+      label: Error codes
+      description: Existing ABC123 codes used, plus any new codes proposed (CAT + 3 digits).
+      placeholder: "AUT205, OPS701, ..."
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security, permission, and approval considerations
+      description: Required capabilities, user consent, isolation, rate limits, and failure modes.
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Prototype links, related issues, or examples.
+    validations:
+      required: false
