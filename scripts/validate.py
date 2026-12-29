@@ -23,6 +23,11 @@ Checks performed:
      rules, result ordering/truncation/terminal-state errors, approval options,
      Node-Range single grammar, std.fs.* range/pagination/error semantics and
      std.shell.exec details agree across the JSON bundle and both specs.
+ 10. Wave 4 invariants: coordinate spaces, capture backends/fallback vocabulary,
+     screenshot option semantics, capture_id validation, elements model, window
+     semantics/identity, input action/key/scroll/system_action rules, live stream
+     lifecycle and 429 handling, clipboard sensitivity agree across the JSON
+     bundle and both specs.
 """
 
 from __future__ import annotations
@@ -853,6 +858,261 @@ def validate_wave3_invariants(protocol, operations, errors, failures: list[str])
             failures.append(f"{doc_name}: the old GET Node-Range syntax bytes=<start>-<end> must be gone")
 
 
+def validate_wave4_invariants(protocol, operations, errors, failures: list[str]) -> None:
+    """Wave 4: desktop/live/input/clipboard clarifications stay consistent."""
+    if protocol is not None and operations is not None:
+        wire = protocol.get("wire_schemas") or {}
+        defs = wire.get("$defs") or {}
+        ep = wire.get("endpoints") or {}
+        o_defs = operations.get("$defs") or {}
+        ops = {op.get("name"): op for op in (operations.get("operations") or []) if isinstance(op, dict)}
+
+        # #6 actor.overlay default false + capability flag std.input.overlay
+        if o_defs.get("actor") != defs.get("actor"):
+            failures.append("operations.json: $defs/actor differs from protocol.json wire_schemas.$defs/actor")
+        overlay = (((defs.get("actor") or {}).get("properties") or {}).get("overlay") or {})
+        if overlay.get("default") is not False or "std.input.overlay" not in (overlay.get("description") or ""):
+            failures.append("protocol.json: actor.overlay must default to false and document std.input.overlay")
+        if o_defs.get("feature_flags") != defs.get("feature_flags"):
+            failures.append("operations.json: $defs/feature_flags differs from protocol.json wire_schemas.$defs/feature_flags")
+        ff_desc = (defs.get("feature_flags") or {}).get("description", "")
+        for token in ("std.input.overlay", "std.input.send_screen", "manifest"):
+            if token not in ff_desc:
+                failures.append(f"protocol.json: feature_flags description must mention {token!r}")
+
+        # #12 / #5 live_frame_meta capture fields
+        lfm = ep.get("live_frame_meta") or {}
+        lprops = lfm.get("properties") or {}
+        for key in ("actual_capture_mode", "capture_fallback_reason", "coord_space"):
+            if key not in lprops:
+                failures.append(f"protocol.json: live_frame_meta is missing {key!r}")
+        if "actual_capture_mode" not in (lfm.get("required") or []):
+            failures.append("protocol.json: live_frame_meta must require actual_capture_mode")
+        if (lprops.get("actual_capture_mode") or {}).get("pattern") != "^[a-z0-9_.-]+$":
+            failures.append("protocol.json: live_frame_meta.actual_capture_mode must use the ^[a-z0-9_.-]+$ pattern, not a closed enum")
+        if "enum" in (lprops.get("actual_capture_mode") or {}):
+            failures.append("protocol.json: live_frame_meta.actual_capture_mode must not be a closed enum")
+        if (lprops.get("coord_space") or {}).get("enum") != ["physical_virtual_desktop", "logical_points", "dp", "framebuffer"]:
+            failures.append("protocol.json: live_frame_meta.coord_space enum is missing or changed")
+        if "actual_capture_mode" not in (lprops.get("capture_id") or {}).get("description", "") + (lfm.get("description") or ""):
+            failures.append("protocol.json: live_frame_meta must document actual_capture_mode")
+
+        # #12 / #11 screenshot enums and option semantics
+        shot = ops.get("std.desktop.screenshot") or {}
+        sin = (((shot.get("input_schema") or {}).get("properties")) or {})
+        cm = sin.get("capture_mode") or {}
+        if "enum" in cm or cm.get("pattern") != "^[a-z0-9_.-]+$":
+            failures.append("operations.json: std.desktop.screenshot.capture_mode must be relaxed to known + ^[a-z0-9_.-]+$ (no closed enum)")
+        if "OPS718" not in (cm.get("description") or "") or "auto" not in (cm.get("description") or ""):
+            failures.append("operations.json: capture_mode must document auto selection and OPS718")
+        fmt = sin.get("format") or {}
+        if fmt.get("enum") != ["auto", "png", "jpeg", "webp"] or fmt.get("default") != "png":
+            failures.append("operations.json: std.desktop.screenshot.format must be [auto, png, jpeg, webp] with default png")
+        for token in ("OPS718", "OPS719", "silently"):
+            if token not in (fmt.get("description") or ""):
+                failures.append(f"operations.json: screenshot format description must mention {token!r}")
+        if "jpeg" not in (sin.get("quality") or {}).get("description", "") or "webp" not in (sin.get("quality") or {}).get("description", ""):
+            failures.append("operations.json: screenshot quality must document jpeg/webp and png")
+        if "Aspect ratio" not in (sin.get("max_width") or {}).get("description", ""):
+            failures.append("operations.json: screenshot max_width must document aspect-preserving downscale")
+        if "OPS719" not in (sin.get("max_bytes") or {}).get("description", ""):
+            failures.append("operations.json: screenshot max_bytes must document OPS719")
+        lo = sin.get("live_options") or {}
+        if "5" not in (lo.get("properties", {}).get("fps") or {}).get("description", ""):
+            failures.append("operations.json: live_options.fps must document default 5")
+        if "unlimited" not in (lo.get("properties", {}).get("max_frames") or {}).get("description", ""):
+            failures.append("operations.json: live_options.max_frames must document unlimited when omitted")
+        one_of = (shot.get("output_schema") or {}).get("oneOf") or []
+        if len(one_of) != 2:
+            failures.append("operations.json: std.desktop.screenshot output_schema must keep the single/live oneOf")
+        else:
+            single = one_of[0] or {}
+            sp = single.get("properties") or {}
+            if "actual_capture_mode" not in (single.get("required") or []):
+                failures.append("operations.json: single-capture result must require actual_capture_mode")
+            am = sp.get("actual_capture_mode") or {}
+            if am.get("pattern") != "^[a-z0-9_.-]+$" or "enum" in am:
+                failures.append("operations.json: actual_capture_mode must be relaxed (pattern, no closed enum)")
+            cfr = sp.get("capture_fallback_reason") or {}
+            if cfr.get("pattern") != "^[a-z0-9_.-]+$" or "enum" in cfr:
+                failures.append("operations.json: capture_fallback_reason must be a pattern string with a recommended vocabulary")
+            for token in ("wgc_unsupported", "wgc_denied", "wgc_timeout"):
+                if token not in (cfr.get("description") or ""):
+                    failures.append(f"operations.json: capture_fallback_reason vocabulary missing {token!r}")
+            cdesc = (sp.get("coord_space") or {}).get("description", "")
+            for token in ("physical_virtual_desktop", "logical_points", "dp", "framebuffer"):
+                if token not in cdesc:
+                    failures.append(f"operations.json: coord_space description must define {token!r}")
+            lprops2 = (one_of[1] or {}).get("properties") or {}
+            if "JOB505" not in (lprops2.get("stopped_reason") or {}).get("description", ""):
+                failures.append("operations.json: live stopped_reason must document cancelled -> JOB505")
+
+        # #10 elements model
+        el = ops.get("std.desktop.elements") or {}
+        eprops = (el.get("output_schema") or {}).get("properties") or {}
+        items = (((eprops.get("elements") or {}).get("items") or {}).get("properties")) or {}
+        for key in ("parent_id", "depth"):
+            if key not in items:
+                failures.append(f"operations.json: std.desktop.elements element is missing {key!r}")
+        if (items.get("bounds_norm") or {}).get("$ref") != "#/$defs/norm_rect":
+            failures.append("operations.json: element.bounds_norm must $ref #/$defs/norm_rect (0..1000)")
+        nr = o_defs.get("norm_rect") or {}
+        if (((nr.get("properties") or {}).get("x") or {}).get("maximum")) != 1000:
+            failures.append("operations.json: $defs/norm_rect must cap members at 1000")
+        for key in ("capture_id", "coord_space"):
+            if key not in eprops:
+                failures.append(f"operations.json: std.desktop.elements output is missing {key!r}")
+        el_in = (el.get("input_schema") or {}).get("properties") or {}
+        for key in ("role", "name", "max_depth"):
+            if not (el_in.get(key) or {}).get("description"):
+                failures.append(f"operations.json: std.desktop.elements input {key!r} needs a description")
+        el_desc = (el.get("output_schema") or {}).get("description", "") + " " + (el.get("summary") or "")
+        for token in ("Zero matches", "unique", "depth-first"):
+            if token not in el_desc:
+                failures.append(f"operations.json: std.desktop.elements must document {token!r}")
+        edesc = (items.get("role") or {}).get("description", "")
+        if "button" not in edesc or "textbox" not in edesc:
+            failures.append("operations.json: element role vocabulary is missing")
+
+        # #36 window semantics / #50 window identity
+        wdw = ops.get("std.desktop.window") or {}
+        wprops = (wdw.get("input_schema") or {}).get("properties") or {}
+        if "virtual-desktop" not in (wprops.get("x") or {}).get("description", ""):
+            failures.append("operations.json: std.desktop.window move x must document virtual-desktop physical pixels")
+        if "outer" not in (wprops.get("width") or {}).get("description", ""):
+            failures.append("operations.json: std.desktop.window resize width must document the outer frame")
+        wall = json.dumps((wdw.get("input_schema") or {}).get("allOf") or [], ensure_ascii=False)
+        if '"const": false' not in wall or 'force' not in wall or '"close"' not in wall:
+            failures.append("operations.json: std.desktop.window must restrict force:true to close")
+        if "OPS716" not in (wprops.get("window_id") or {}).get("description", ""):
+            failures.append("operations.json: std.desktop.window window_id must name OPS716 for unknown windows")
+        if "after" not in ((wdw.get("output_schema") or {}).get("properties", {}).get("state") or {}).get("description", ""):
+            failures.append("operations.json: std.desktop.window state must describe post-action state")
+        wlist_props = (((ops.get("std.desktop.windows") or {}).get("output_schema") or {}).get("properties", {}).get("windows") or {}).get("items", {}).get("properties", {})
+        for key in ("pid", "created_at"):
+            if key not in wlist_props:
+                failures.append(f"operations.json: std.desktop.windows item is missing {key!r}")
+
+        # #4 / #37 / #14 / #20 / #51 input actions and key names
+        ia = (o_defs.get("input_action") or {}).get("oneOf") or []
+        for b in ia:
+            if not isinstance(b, dict):
+                continue
+            bp = b.get("properties") or {}
+            for axis in ("x", "y", "x1", "y1", "x2", "y2"):
+                if axis in bp and bp[axis].get("type") != "number":
+                    failures.append(f"operations.json: input_action coordinate {axis!r} must accept number (normalized)")
+        for b in ia:
+            if not isinstance(b, dict):
+                continue
+            bp = b.get("properties") or {}
+            kind = (bp.get("kind") or {})
+            const = kind.get("const")
+            if const in ("move", "double_click", "right_click"):
+                if b.get("required") != ["kind"]:
+                    failures.append(f"operations.json: input_action {const} must let element_id fill coordinates")
+            if kind.get("enum") == ["drag", "swipe"] and b.get("required") != ["kind"]:
+                failures.append("operations.json: input_action drag/swipe must let element_id fill endpoints")
+            if const == "scroll":
+                dy = (bp.get("delta_y") or {}).get("description", "")
+                dx = (bp.get("delta_x") or {}).get("description", "")
+                if "down" not in dy or "notch" not in dy or "right" not in dx:
+                    failures.append("operations.json: scroll delta_x/delta_y must document sign and notch units")
+            if const == "key" and (bp.get("key") or {}).get("$ref") != "#/$defs/key_name":
+                failures.append("operations.json: key action must $ref #/$defs/key_name")
+            if const == "key_up" and "reverse order" in (b.get("description") or ""):
+                failures.append("operations.json: key_up must not require reverse order of key_down")
+            if const == "system_action" and "OPS709" not in (b.get("description") or ""):
+                failures.append("operations.json: system_action must document OPS709 for unsupported platforms")
+        ck = o_defs.get("canonical_key_names") or {}
+        ck_enum = ck.get("enum") or []
+        for alias in ("control", "super", "win", "cmd", "command", "return", "esc", "del"):
+            if alias in ck_enum:
+                failures.append(f"operations.json: canonical_key_names must not contain alias {alias!r}")
+        for key in ("numpad0", "numpad9", "numpad_add", "numpad_enter", "numlock", "capslock", "scrolllock", "printscreen", "pause", "menu"):
+            if key not in ck_enum:
+                failures.append(f"operations.json: canonical_key_names is missing {key!r}")
+        kn = o_defs.get("key_name") or {}
+        if "anyOf" not in kn or "control" not in json.dumps(kn):
+            failures.append("operations.json: $defs/key_name must carry canonical names plus documented aliases")
+        if "TRN101" not in (o_defs.get("action_list") or {}).get("description", ""):
+            failures.append("operations.json: action_list must name TRN101 for exceeding the 60 s budget")
+        send_all = json.dumps((ops.get("std.input.send") or {}).get("input_schema", {}).get("allOf") or [], ensure_ascii=False)
+        for token in ("element_id", "integer", "1000", "drag", "move"):
+            if token not in send_all:
+                failures.append(f"operations.json: std.input.send allOf must carry {token!r}")
+        scr_all = json.dumps((ops.get("std.input.send_screen") or {}).get("input_schema", {}).get("allOf") or [], ensure_ascii=False)
+        if "integer" not in scr_all or "1000" not in scr_all:
+            failures.append("operations.json: std.input.send_screen allOf must carry pixel integer and normalized 0..1000 branches")
+        scr_props = (ops.get("std.input.send_screen") or {}).get("input_schema", {}).get("properties", {})
+        if "monitors" not in (scr_props.get("screen") or {}).get("description", ""):
+            failures.append("operations.json: std.input.send_screen screen must tie monitor:<n> to std.desktop.monitors[].index")
+
+        # #16 clipboard
+        cg = ops.get("std.clipboard.get") or {}
+        cgp = (cg.get("output_schema") or {}).get("properties") or {}
+        if "sensitive" not in cgp or (cgp.get("sensitive") or {}).get("type") != "boolean":
+            failures.append("operations.json: std.clipboard.get must expose boolean sensitive")
+        if "concealed" not in (cgp.get("sensitive") or {}).get("description", ""):
+            failures.append("operations.json: std.clipboard.get sensitive must document concealed content")
+        if "MUST be true" not in (cgp.get("truncated") or {}).get("description", ""):
+            failures.append("operations.json: std.clipboard.get truncated must be MUST when cut")
+        cs = ops.get("std.clipboard.set") or {}
+        cs_in = cs.get("input_schema") or {}
+        if "charset" not in json.dumps(cs_in.get("then") or {}, ensure_ascii=False):
+            failures.append("operations.json: std.clipboard.set must forbid charset with text")
+        if "bytes_written" not in ((cs.get("output_schema") or {}).get("required") or []):
+            failures.append("operations.json: std.clipboard.set output must require bytes_written")
+
+    if errors is not None:
+        by_code = {e.get("code"): e for e in (errors.get("errors") or []) if isinstance(e, dict)}
+        checks = {
+            "TRN101": ("60 seconds", "60 秒"),
+            "OPS705": ("coord_space", "coord_space"),
+            "OPS709": ("std.input.overlay", "std.input.overlay"),
+            "OPS712": ("window_id", "window_id"),
+            "SYS801": ("/live", "/live"),
+        }
+        for code, (token_en, token_ja) in checks.items():
+            entry = by_code.get(code) or {}
+            if token_en not in (entry.get("description_en") or ""):
+                failures.append(f"errors.json: {code} description_en must mention {token_en!r}")
+            if token_ja not in (entry.get("description_ja") or ""):
+                failures.append(f"errors.json: {code} description_ja must mention {token_ja!r}")
+
+    doc_requirements = {
+        "SPEC.md": [
+            "Coordinate spaces and input geometry", "Capture backends, screenshot options, and capture_id validation",
+            "Desktop elements and window identity", "Window control semantics",
+            "Input action semantics, key names, scroll, and system actions",
+            "Live stream lifecycle and frame metadata", "Clipboard content, sensitivity, and restore",
+            "actual_capture_mode", "capture_fallback_reason", "wgc_unsupported", "numpad_add", "ctrl_alt_del",
+            "sensitive", "created_at", "TRN101", "16 KiB", "parent_id", "bounds_norm", "platform support matrix",
+        ],
+        "SPEC.ja.md": [
+            "座標空間と入力ジオメトリ", "キャプチャバックエンド・スクリーンショットオプション・capture_id 検証",
+            "デスクトップ要素モデルとウィンドウ同一性", "ウィンドウ制御の意味論",
+            "入力アクション・キー名・スクロール・システムアクションの意味論",
+            "ライブストリームのライフサイクルとフレームメタデータ", "クリップボードの内容・機密性・復元",
+            "actual_capture_mode", "capture_fallback_reason", "wgc_unsupported", "numpad_add", "ctrl_alt_del",
+            "sensitive", "created_at", "TRN101", "16 KiB", "parent_id", "bounds_norm",
+        ],
+    }
+    for doc_name, tokens in doc_requirements.items():
+        doc = ROOT / doc_name
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        for token in tokens:
+            if token not in text:
+                failures.append(f"{doc_name}: Wave 4 term {token!r} is missing")
+        for forbidden in ("Exceeding the 60s combined input wait budget returns `OPS701`",
+                          "合計待機時間 60 秒超過は `OPS701`"):
+            if forbidden in text:
+                failures.append(f"{doc_name}: the old 60 s budget -> OPS701 sentence must be gone")
+
+
+
 def validate_markdown_links(failures: list[str]) -> int:
     checked = 0
     for doc in DOC_FILES:
@@ -914,6 +1174,7 @@ def main() -> int:
     validate_wave1_invariants(protocol, operations, errors, failures)
     validate_wave2_invariants(protocol, operations, errors, failures)
     validate_wave3_invariants(protocol, operations, errors, failures)
+    validate_wave4_invariants(protocol, operations, errors, failures)
     link_count = validate_markdown_links(failures)
 
     if failures:

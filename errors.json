@@ -50,8 +50,8 @@
       "scope": "both",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when JSON cannot be parsed, a required protocol field is missing, or a header violates syntax. Unknown JSON fields MUST be ignored rather than triggering this error.",
-      "description_ja": "JSONの構文エラー、必須フィールド欠落、ヘッダー構文違反時に返されます。未知のJSONフィールドは無視必須（MUST）であり、このエラーにしてはいけません。"
+      "description_en": "Returned when JSON cannot be parsed, a required protocol field is missing, or a header violates syntax. Unknown JSON fields MUST be ignored rather than triggering this error. Also returned when the combined wait duration of std.input.send / std.input.send_screen actions exceeds 60 seconds.",
+      "description_ja": "JSONの構文エラー、必須フィールド欠落、ヘッダー構文違反時に返されます。未知のJSONフィールドは無視必須（MUST）であり、このエラーにしてはいけません。 また、std.input.send / std.input.send_screen のアクションの合計待機時間が 60 秒を超えた場合にも返されます。"
     },
     {
       "code": "TRN102",
@@ -350,8 +350,8 @@
       "scope": "result",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Capture a new screenshot before retrying input.",
-      "description_ja": "入力をやり直す前に最新のスクリーンショットを取得してください。"
+      "description_en": "Capture a new screenshot before retrying input. The Node validates the capture geometry at input time against the captured rect; capture_id is invalidated by TTL expiry (recommended 60 s, max 300 s) and geometry/target changes.",
+      "description_ja": "入力をやり直す前に最新のスクリーンショットを取得してください。 Node は入力時に取得済み rect に対してキャプチャ幾何を検証します。capture_id は TTL 満了（推奨 60 秒、上限 300 秒）や幾何・対象の変化で失効します。"
     },
     {
       "code": "OPS704",
@@ -370,8 +370,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Applies to both window-targeted std.input.send and screen-targeted std.input.send_screen.",
-      "description_ja": "ウィンドウ指定の std.input.send および画面指定の std.input.send_screen の両方に適用されます。"
+      "description_en": "Applies to both window-targeted std.input.send and screen-targeted std.input.send_screen. Window-targeted std.input.send coordinates are relative to the target capture rect; screen-targeted std.input.send_screen coordinates are absolute in coord_space and bounds-checked against the named screen rect (OPS705 when outside).",
+      "description_ja": "ウィンドウ指定の std.input.send および画面指定の std.input.send_screen の両方に適用されます。 ウィンドウ対象の std.input.send の座標は対象キャプチャ rect からの相対、画面対象の std.input.send_screen の座標は coord_space の絶対座標で、対象画面の rect に対して範囲チェックされます（外側は OPS705）。"
     },
     {
       "code": "OPS706",
@@ -410,8 +410,8 @@
       "scope": "both",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when an operation is absent from the node manifest, platform-unsupported, or disabled by disabled[].",
-      "description_ja": "manifest に含まれない操作、OS・ハードウェア非対応の操作、または disabled[] で無効化された操作時に返されます。"
+      "description_en": "Returned when an operation is absent from the node manifest, platform-unsupported, or disabled by disabled[]. Also returned when actor.overlay:true is sent to a Node that has not declared features[\"std.input.overlay\"]=true (overlay-less environment), and for a system_action that is not supported on the Node's platform.",
+      "description_ja": "manifest に含まれない操作、OS・ハードウェア非対応の操作、または disabled[] で無効化された操作時に返されます。 actor.overlay:true が features[\"std.input.overlay\"]=true を宣言していない Node（オーバーレイ非対応環境）に送られた場合や、Node のプラットフォームで未対応の system_action でも返されます。"
     },
     {
       "code": "SYS801",
@@ -420,8 +420,8 @@
       "scope": "both",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Wait at least Retry-After seconds before retrying. Used for rate limits on pairing endpoints (POST /pair, reveal, GET /pair/{id}) and when the pending pairing queue is full (pending_pairing_max); queue-full rejections do not count toward IP bans. Retry-After is covered by the response signature when present.",
-      "description_ja": "Retry-After 秒以上待ってから再試行してください。ペアリング系エンドポイント（POST /pair・reveal・GET /pair/{id}）のレート制限、および承認待ちペアリングキュー満杯（pending_pairing_max）時に使われます。キュー満杯による拒否は IP 単位のいたずら判定には数えません。存在する場合は応答署名で保護されます。"
+      "description_en": "Wait at least Retry-After seconds before retrying. Used for rate limits on pairing endpoints (POST /pair, reveal, GET /pair/{id}) and when the pending pairing queue is full (pending_pairing_max); queue-full rejections do not count toward IP bans. Retry-After is covered by the response signature when present. Also returned by POST /jobs/{id}/live when the live frame rate exceeds live_rate_limit_per_sec; the Node MUST honor Retry-After (dropping frames during the wait) or end the stream with stopped_reason error and result.error SYS801. Retry-After is covered by the response signature.",
+      "description_ja": "Retry-After 秒以上待ってから再試行してください。ペアリング系エンドポイント（POST /pair・reveal・GET /pair/{id}）のレート制限、および承認待ちペアリングキュー満杯（pending_pairing_max）時に使われます。キュー満杯による拒否は IP 単位のいたずら判定には数えません。存在する場合は応答署名で保護されます。 POST /jobs/{id}/live でライブフレームのレートが live_rate_limit_per_sec を超えたときにも返されます。Node は Retry-After を守って待機中のフレームを破棄するか、stopped_reason error と result.error SYS801 でストリームを終了します。Retry-After は応答署名の対象です。"
     },
     {
       "code": "SYS802",
@@ -510,8 +510,8 @@
       "scope": "result",
       "retryable": true,
       "deprecated": false,
-      "description_en": "The specified element_id matched multiple UI elements or the matched element is disabled.",
-      "description_ja": "指定された element_id が複数の UI 要素に一致したか、一致した要素が無効（disabled）です。"
+      "description_en": "The specified element_id matched multiple UI elements or the matched element is disabled. element_id must resolve to a unique enabled element within window_id; an unknown element_id, or an element belonging to another window, returns OPS716.",
+      "description_ja": "指定された element_id が複数の UI 要素に一致したか、一致した要素が無効（disabled）です。 element_id は window_id 内の一意で有効な要素に解決される必要があり、不明な element_id や別ウィンドウの要素は OPS716 を返します。"
     },
     {
       "code": "OPS713",
@@ -570,8 +570,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, system_action=\"lock_screen\", capture_mode=\"wgc\" on Linux, if_mode=\"if_match\" on a mount with supports_if_match=false, a mime_type outside the mount's allowed_mime, std.fs.read on a directory, an invalid or expired std.fs.list cursor, or a std.fs.move across different mounts/volumes). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation.",
-      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、system_action=\"lock_screen\"、Linux での capture_mode=\"wgc\"、supports_if_match=false のマウントでの if_mode=\"if_match\"、マウントの allowed_mime 外の mime_type、ディレクトリへの std.fs.read、不正または期限切れの std.fs.list cursor、マウント／ボリュームをまたぐ std.fs.move）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。"
+      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, system_action=\"lock_screen\", capture_mode=\"wgc\" on Linux, if_mode=\"if_match\" on a mount with supports_if_match=false, a mime_type outside the mount's allowed_mime, std.fs.read on a directory, an invalid or expired std.fs.list cursor, or a std.fs.move across different mounts/volumes). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation. Also returned for an unsupported capture_mode value, an unsupported explicit screenshot format (e.g. format=\"webp\" without a WebP encoder), or force:true with a std.desktop.window action other than close.",
+      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、system_action=\"lock_screen\"、Linux での capture_mode=\"wgc\"、supports_if_match=false のマウントでの if_mode=\"if_match\"、マウントの allowed_mime 外の mime_type、ディレクトリへの std.fs.read、不正または期限切れの std.fs.list cursor、マウント／ボリュームをまたぐ std.fs.move）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。 未対応の capture_mode 値、未対応の明示的スクリーンショット形式（例: WebP エンコーダの無い format=\"webp\"）、close 以外の std.desktop.window アクションでの force:true でも返されます。"
     },
     {
       "code": "OPS719",

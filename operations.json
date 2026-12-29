@@ -39,11 +39,13 @@
         },
         "width": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Width in coord_space units (>= 0)."
         },
         "height": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Height in coord_space units (>= 0)."
         }
       },
       "required": [
@@ -51,7 +53,8 @@
         "y",
         "width",
         "height"
-      ]
+      ],
+      "description": "Rectangle {x,y,width,height} with integer coordinates in the capture's coord_space (physical pixels unless the capture reports logical_points, dp or framebuffer). x,y is the top-left corner. For desktop spaces x/y are absolute virtual-desktop coordinates (the primary monitor's top-left is (0,0); monitors left of or above it have negative coordinates)."
     },
     "point": {
       "type": "object",
@@ -66,7 +69,8 @@
       "required": [
         "x",
         "y"
-      ]
+      ],
+      "description": "Point {x,y} in a coord_space (integer coordinates; absolute for screen captures)."
     },
     "path_ref": {
       "type": "object",
@@ -198,10 +202,12 @@
               "default": "left"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1)."
             }
           },
           "required": [
@@ -214,7 +220,8 @@
             "y": [
               "x"
             ]
-          }
+          },
+          "description": "Click with button at x,y. When x,y are omitted (and no element_id is supplied) the click happens at the current pointer position. When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
         },
         {
           "type": "object",
@@ -223,17 +230,26 @@
               "const": "move"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1)."
             }
           },
           "required": [
-            "kind",
-            "x",
-            "y"
-          ]
+            "kind"
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          },
+          "description": "Move the pointer to x,y. Without element_id both x and y are REQUIRED (schema; TRN101 otherwise); with element_id either or both may be omitted and default to the element center."
         },
         {
           "type": "object",
@@ -244,18 +260,22 @@
             "delta_x": {
               "type": "integer",
               "minimum": -100,
-              "maximum": 100
+              "maximum": 100,
+              "description": "Horizontal scroll amount in wheel notches (-100..100). Positive scrolls right, negative scrolls left."
             },
             "delta_y": {
               "type": "integer",
               "minimum": -100,
-              "maximum": 100
+              "maximum": 100,
+              "description": "Vertical scroll amount in wheel notches (-100..100). Positive scrolls down (wheel toward the user), negative scrolls up. 1 unit = one wheel notch (120 WHEEL_DELTA on Windows); the Node MUST preserve sign and magnitude."
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). For scroll, the pointer is first moved here before the wheel is sent."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). For scroll, the pointer is first moved here before the wheel is sent."
             }
           },
           "required": [
@@ -280,7 +300,8 @@
             "y": [
               "x"
             ]
-          }
+          },
+          "description": "Scroll by delta_x/delta_y wheel notches (integers -100..100). Positive delta_y scrolls down (wheel toward the user; the view moves down), negative delta_y scrolls up; positive delta_x scrolls right, negative delta_x scrolls left. If x,y are given the pointer is first moved there and the wheel is sent at that point; if x,y are omitted and element_id is present the element center is used; otherwise scrolling happens at the current pointer position. On platforms without a horizontal wheel the Node emulates horizontal scroll (e.g. Shift+wheel) preserving the sign. A zero delta is a no-op."
         },
         {
           "type": "object",
@@ -289,13 +310,14 @@
               "const": "key"
             },
             "key": {
-              "$ref": "#/$defs/canonical_key_names"
+              "$ref": "#/$defs/key_name"
             }
           },
           "required": [
             "kind",
             "key"
-          ]
+          ],
+          "description": "Press and release one key. key takes exactly one key name from $defs/key_name (canonical_key_names or a documented alias); chord strings such as \"ctrl+c\" are not accepted (invalid request, TRN101) — use key_down/key_up for chords. Unknown or platform-unsupported key names return OPS709."
         },
         {
           "type": "object",
@@ -360,13 +382,13 @@
             "restore_clipboard": {
               "type": "boolean",
               "default": true,
-              "description": "Restore previous clipboard contents after pasting."
+              "description": "Default true: restore the user's previous clipboard contents after pasting. Restoration is attempted on every terminal path (success, error, cancellation, timeout). If the user or another application changed the clipboard in the meantime (compare the OS clipboard sequence number), the Node MUST NOT overwrite the newer content. When the previous clipboard was concealed/sensitive, the Node MUST NOT read or snapshot it; restoration MAY be skipped and concealed content MUST NOT be leaked."
             }
           },
           "required": [
             "kind"
           ],
-          "description": "Paste payload at most 256 KiB (raw/UTF-8 bytes); provide text XOR data_base64. NUL bytes MUST be rejected. Mark injected payload transient/excluded from clipboard history when OS supports it.",
+          "description": "Paste payload at most 256 KiB (raw/UTF-8 bytes); provide text XOR data_base64. charset is valid only with data_base64 and is rejected with text. NUL bytes MUST be rejected. Mark injected payload transient/excluded from clipboard history when OS supports it.",
           "oneOf": [
             {
               "required": [
@@ -399,10 +421,12 @@
               "const": "long_press"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "duration_ms": {
               "type": "integer",
@@ -456,17 +480,26 @@
               "default": "left"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1)."
             }
           },
           "required": [
-            "kind",
-            "x",
-            "y"
-          ]
+            "kind"
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          },
+          "description": "Double-click at x,y. Without element_id both x and y are REQUIRED (schema; TRN101 otherwise); with element_id either or both may be omitted and default to the element center. When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
         },
         {
           "type": "object",
@@ -475,18 +508,26 @@
               "const": "right_click"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1)."
             }
           },
           "required": [
-            "kind",
-            "x",
-            "y"
+            "kind"
           ],
-          "description": "Convenience alias for click with button=\"right\"."
+          "description": "Convenience alias for click with button=\"right\". Without element_id both x and y are REQUIRED (schema; TRN101 otherwise); with element_id either or both may be omitted and default to the element center. When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates).",
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          }
         },
         {
           "type": "object",
@@ -527,10 +568,12 @@
               "default": "left"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             }
           },
           "required": [
@@ -562,10 +605,12 @@
               "default": "left"
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             }
           },
           "required": [
@@ -600,16 +645,20 @@
               "default": "left"
             },
             "x1": {
-              "type": "integer"
+              "type": "number",
+              "description": "Drag/swipe start X (same coordinate rules as x)."
             },
             "y1": {
-              "type": "integer"
+              "type": "number",
+              "description": "Drag/swipe start Y (same coordinate rules as y)."
             },
             "x2": {
-              "type": "integer"
+              "type": "number",
+              "description": "Drag/swipe end X (same coordinate rules as x)."
             },
             "y2": {
-              "type": "integer"
+              "type": "number",
+              "description": "Drag/swipe end Y (same coordinate rules as y)."
             },
             "duration_ms": {
               "type": "integer",
@@ -619,12 +668,23 @@
             }
           },
           "required": [
-            "kind",
-            "x1",
-            "y1",
-            "x2",
-            "y2"
-          ]
+            "kind"
+          ],
+          "dependentRequired": {
+            "x1": [
+              "y1"
+            ],
+            "y1": [
+              "x1"
+            ],
+            "x2": [
+              "y2"
+            ],
+            "y2": [
+              "x2"
+            ]
+          },
+          "description": "Drag or swipe from (x1,y1) to (x2,y2) with button. Without element_id all four coordinates are REQUIRED (schema; TRN101 otherwise); with element_id any omitted endpoint coordinate defaults to the element center."
         },
         {
           "type": "object",
@@ -638,10 +698,12 @@
               "default": 1.0
             },
             "x": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer X. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.width-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto the target rect width via clamp(floor(n*(size-1)/1000),0,size-1) using rect.width (never the scaled image width). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "y": {
-              "type": "integer"
+              "type": "number",
+              "description": "Pointer Y. pixel: integer offset relative to the target capture rect origin for std.input.send (0..rect.height-1), or absolute integer in coord_space for std.input.send_screen. normalized: number 0..1000 mapped onto rect.height via clamp(floor(n*(size-1)/1000),0,size-1). When element_id is present on std.input.send and this coordinate pair is omitted, the element center is used. Without element_id, omitted x/y use the current pointer position (move and drag/swipe require coordinates)."
             },
             "duration_ms": {
               "type": "integer",
@@ -671,7 +733,7 @@
             "keys": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/canonical_key_names"
+                "$ref": "#/$defs/key_name"
               },
               "minItems": 1,
               "maxItems": 8,
@@ -682,7 +744,7 @@
             "kind",
             "keys"
           ],
-          "description": "Held keys MUST be released on error, cancellation, or job completion. Use canonical_key_names."
+          "description": "Press and hold keys in the listed order (1..8 names from $defs/key_name; aliases resolve to canonical names). Held keys MUST be released on error, cancellation, or job completion."
         },
         {
           "type": "object",
@@ -693,7 +755,7 @@
             "keys": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/canonical_key_names"
+                "$ref": "#/$defs/key_name"
               },
               "minItems": 1,
               "maxItems": 8,
@@ -704,7 +766,7 @@
             "kind",
             "keys"
           ],
-          "description": "Release keys in reverse order of key_down. Use canonical_key_names."
+          "description": "Release the listed keys in the order given (1..8 names from $defs/key_name; aliases resolve to canonical names). The Node MUST release every key still held on error, cancellation, or job completion."
         },
         {
           "type": "object",
@@ -735,7 +797,7 @@
             "kind",
             "action"
           ],
-          "description": "Unsupported actions on a platform MUST return OPS709 UNSUPPORTED_OPERATION."
+          "description": "Perform a system action. Unsupported actions on the current platform MUST return OPS709 UNSUPPORTED_OPERATION. See the platform support matrix in SPEC §12 (System actions): for example ctrl_alt_del cannot be synthesized on Windows (Secure Attention Sequence) and returns OPS709 on every platform."
         }
       ]
     },
@@ -743,7 +805,7 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 100,
-      "description": "1-100 actions; the combined duration of wait, long_press, drag/swipe, and type_keys delays MUST NOT exceed 60 seconds.",
+      "description": "1-100 actions; the combined duration of wait, long_press, drag/swipe, and type_keys delays MUST NOT exceed 60 seconds. Exceeding the 60 s combined input wait budget rejects the request with TRN101 INVALID_REQUEST (400, scope both — ack rejection or result.error).",
       "items": {
         "$ref": "#/$defs/input_action"
       }
@@ -932,7 +994,9 @@
           ]
         },
         "overlay": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the actor requires a visible input indicator. Defaults to false. A Server MUST NOT send overlay: true unless the Node declared features[\"std.input.overlay\"] = true (manifest features{}, heartbeat, or std.node.info). When overlay is true and the indicator cannot be shown, the Node fails closed for both std.input.send and std.input.send_screen: OPS706 on a locked/secure desktop, OPS709 when the Node lacks overlay capability (feature absent/false, headless or KVM without overlay)."
         }
       },
       "required": [
@@ -1237,16 +1301,30 @@
         "bracket_left",
         "bracket_right",
         "backquote",
-        "control",
-        "super",
-        "win",
-        "cmd",
-        "command",
-        "return",
-        "esc",
-        "del"
+        "numpad0",
+        "numpad1",
+        "numpad2",
+        "numpad3",
+        "numpad4",
+        "numpad5",
+        "numpad6",
+        "numpad7",
+        "numpad8",
+        "numpad9",
+        "numpad_add",
+        "numpad_subtract",
+        "numpad_multiply",
+        "numpad_divide",
+        "numpad_decimal",
+        "numpad_enter",
+        "numlock",
+        "capslock",
+        "scrolllock",
+        "printscreen",
+        "pause",
+        "menu"
       ],
-      "description": "Canonical lowercase key names for key / key_down / key_up: modifiers (ctrl, shift, alt, meta), navigation (enter, escape, tab, backspace, delete, insert, space, up, down, left, right, home, end, page_up, page_down), function keys (f1..f24), alphanumeric (a..z, 0..9), punctuation (minus, equal, comma, period, slash, backslash, semicolon, quote, bracket_left, bracket_right, backquote). Accepted aliases: control->ctrl, super/win/cmd/command->meta, return->enter, esc->escape, del->delete. Unknown key names return OPS709 UNSUPPORTED_OPERATION."
+      "description": "Canonical lowercase key names (canonical set only — aliases are NOT members of this enum). Modifiers (ctrl, shift, alt, meta), navigation (enter, escape, tab, backspace, delete, insert, space, up, down, left, right, home, end, page_up, page_down), function keys (f1..f24), alphanumeric (a..z, 0..9), punctuation (minus, equal, comma, period, slash, backslash, semicolon, quote, bracket_left, bracket_right, backquote), keypad (numpad0..numpad9, numpad_add, numpad_subtract, numpad_multiply, numpad_divide, numpad_decimal, numpad_enter), locks (capslock, numlock, scrolllock) and printscreen, pause, menu. Inputs MAY also use the aliases in $defs/key_name, which are resolved to these canonical names. Unknown key names return OPS709 UNSUPPORTED_OPERATION."
     },
     "prefixed_name": {
       "type": "string",
@@ -1262,7 +1340,7 @@
       "additionalProperties": {
         "type": "boolean"
       },
-      "description": "Boolean capability/feature map. Keys follow the 3-prefix naming rule (std.*, dev.*, x.*; e.g. std.input.overlay). Standard flag: std.input.overlay = the Node can visibly display the actor.overlay indicator; when it is false or absent, std.input.send with actor.overlay=true fails closed (OPS709)."
+      "description": "Boolean capability/feature map. Keys follow the 3-prefix naming rule (std.*, dev.*, x.*; e.g. std.input.overlay). The Node declares the same map in manifest features{} (§7), heartbeat features (§6) and std.node.info features. Standard flag: std.input.overlay = the Node can visibly display the actor.overlay indicator; when it is false or absent the Server MUST NOT send actor.overlay: true, and a Node that receives actor.overlay: true anyway fails closed with OPS709 (or OPS706 on a locked/secure desktop) for both std.input.send and std.input.send_screen."
     },
     "node_limits": {
       "type": "object",
@@ -1289,6 +1367,60 @@
           "description": "Maximum encoded screenshot size the Node produces; a larger max_bytes request fails with OPS719."
         }
       }
+    },
+    "norm_rect": {
+      "type": "object",
+      "description": "Normalized rectangle with integer members 0..1000 relative to a reference rect (per-axis normalized coordinates).",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    },
+    "key_name": {
+      "description": "Key name accepted by key, key_down and key_up: a canonical name from canonical_key_names or one of the documented aliases: control->ctrl, super/win/cmd/command->meta, return->enter, esc->escape, del->delete, apps->menu. Aliases MUST be resolved to their canonical name. Canonical names are the normative set; this schema keeps the two distinguishable. Chord strings (e.g. \"ctrl+c\") are not accepted.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/canonical_key_names"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "control",
+            "super",
+            "win",
+            "cmd",
+            "command",
+            "return",
+            "esc",
+            "del",
+            "apps"
+          ]
+        }
+      ]
     }
   },
   "operations": [
@@ -2075,8 +2207,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List connected monitors/displays with geometry, primary flag, DPI/scale_factor, and rotation.",
-      "summary_ja": "接続中のモニタ／ディスプレイ一覧（矩形・primary・DPI/scale_factor・回転）を返す。",
+      "summary": "List connected monitors/displays with geometry, primary flag, DPI/scale_factor, and rotation. index is the zero-based monitor index used by monitor:<n> in std.desktop.screenshot and std.input.send_screen; ordering is stable for a given monitor topology.",
+      "summary_ja": "接続中のモニタ／ディスプレイ一覧（矩形・primary・DPI/scale_factor・回転）を返す。index は std.desktop.screenshot と std.input.send_screen の monitor:<n> が指す 0 始まりのインデックスで、モニタ構成が同じ間は順序が安定する。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -2091,13 +2223,15 @@
               "properties": {
                 "index": {
                   "type": "integer",
-                  "minimum": 0
+                  "minimum": 0,
+                  "description": "Zero-based monitor index; monitor:<n> in std.input.send_screen and std.desktop.screenshot refers to the monitor with this index."
                 },
                 "name": {
                   "type": "string"
                 },
                 "rect": {
-                  "$ref": "#/$defs/rect"
+                  "$ref": "#/$defs/rect",
+                  "description": "Monitor rectangle in virtual-desktop physical pixels (same space as coord_space physical_virtual_desktop)."
                 },
                 "work_area": {
                   "$ref": "#/$defs/rect"
@@ -2146,8 +2280,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List top-level windows: {windows: [...]}. An unknown window_id reports OPS716; OS access denial reports OPS715.",
-      "summary_ja": "トップレベルウィンドウ一覧を返す: {windows: [...]}。不明な window_id は OPS716、OS のアクセス拒否は OPS715 で報告する。",
+      "summary": "List top-level windows: {windows: [...]}. Window objects SHOULD include pid and created_at (RFC 3339 UTC) so a Server can detect OS handle reuse: window_id is opaque and stable while the window exists, but the OS may reuse the same underlying handle id for a new window. An unknown window_id reports OPS716; OS access denial reports OPS715.",
+      "summary_ja": "トップレベルウィンドウ一覧を返す: {windows: [...]}。OS のハンドル再利用を検出できるよう、ウィンドウには pid と created_at（RFC 3339 UTC）を含める SHOULD。window_id はウィンドウ存続中は不変だが、OS は同じ 下位ハンドル id を新しいウィンドウに再利用することがある。不明な window_id は OPS716、OS のアクセス拒否は OPS715 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -2161,7 +2295,19 @@
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Opaque window identifier. Stable across calls while this window exists; the OS may reuse a closed window's handle for a new window, so callers reusing a stored window_id after a gap SHOULD compare pid/created_at (or re-list windows)."
+                },
+                "pid": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "OS process id of the process owning the window (optional; helps detect handle reuse)."
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$",
+                  "description": "Window creation time in RFC 3339 UTC (optional, best effort; helps detect handle reuse together with pid)."
                 },
                 "title": {
                   "type": "string"
@@ -2219,32 +2365,21 @@
       "exclusive": "std.desktop.capture",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Stream via /content (or /live when live: true); capture_mode supports auto and cross-platform backends (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer); max 16384x16384 and 64M px. An unsupported format or capture_mode value reports OPS718; failure to fit max_bytes reports OPS719.",
-      "summary_ja": "/content で配信（live: true 時は /live）。capture_mode は auto および各OS方式（wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer）に対応。最大 16384x16384・64M px。未対応の format／capture_mode 値は OPS718、max_bytes に収められない場合は OPS719 で報告する。",
+      "summary": "Stream via /content (or /live when live: true); capture_mode supports auto, known backends (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer) or implementation-defined names matching ^[a-z0-9_.-]+$. format: auto|png|jpeg|webp (default png, explicit values strict; unsupported -> OPS718). max 16384x16384 and 64M px (OPS713); max_bytes not fit -> OPS719. Single-capture results report actual_capture_mode (required) and optional capture_fallback_reason.",
+      "summary_ja": "/content で配信（live: true 時は /live）。capture_mode は auto、既知のバックエンド（wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer）または ^[a-z0-9_.-]+$ に一致する実装定義名。format は auto|png|jpeg|webp（既定 png、明示値は厳格、未対応は OPS718）。最大 16384x16384・64M px（OPS713）、max_bytes に収まらない場合は OPS719。単発キャプチャ結果は actual_capture_mode（必須）と任意の capture_fallback_reason を報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
           "live": {
             "type": "boolean",
             "default": false,
-            "description": "When true, stream frames to POST /node/v{major}/jobs/{id}/live until 410 DAT604, cancel, or max_frames."
+            "description": "When true, stream frames to POST /node/v{major}/jobs/{id}/live until 410 DAT604 (LIVE_GONE), job cancellation (cancel[] on GET /jobs or cancel:true in a /events response), live_options.max_frames frames, or a Node error. Default false."
           },
           "capture_mode": {
             "type": "string",
-            "enum": [
-              "auto",
-              "wgc",
-              "gdi",
-              "screencapturekit",
-              "pipewire",
-              "xshm",
-              "mediaprojection",
-              "replaykit",
-              "v4l2",
-              "ipmi",
-              "framebuffer"
-            ],
-            "default": "auto"
+            "pattern": "^[a-z0-9_.-]+$",
+            "default": "auto",
+            "description": "Capture backend. Known values: auto, wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer. Implementation-defined backend names matching ^[a-z0-9_.-]+$ are also valid (reported, not rejected as schema errors) so new backends do not need a protocol bump; a value this Node cannot use returns OPS718 UNSUPPORTED_PARAMETER. auto selects the best available backend and falls back (recommended order — Windows: wgc -> gdi; macOS: screencapturekit; Linux: pipewire -> xshm -> framebuffer; Android: mediaprojection; iOS: replaykit; hardware: v4l2/ipmi/framebuffer). With auto the Node MUST report the chosen backend in actual_capture_mode; when an explicit capture_mode falls back, actual_capture_mode differs and capture_fallback_reason MUST be set."
           },
           "window_id": {
             "type": "string",
@@ -2254,33 +2389,36 @@
           "screen": {
             "type": "string",
             "pattern": "^(screen|screen:all|monitor:(0|[1-9][0-9]*))$",
-            "description": "Screen target mutually exclusive with window_id (primary, virtual desktop, or monitor index)."
+            "description": "\"screen\" (primary monitor: the monitor with primary=true), \"screen:all\" (whole virtual desktop bounding rect) or \"monitor:<n>\" (the monitor whose index equals n in std.desktop.monitors). Mutually exclusive with window_id. When both window_id and screen are omitted the target is \"screen\" (primary)."
           },
           "format": {
             "type": "string",
             "enum": [
+              "auto",
               "png",
               "jpeg",
               "webp"
             ],
-            "default": "png"
+            "default": "png",
+            "description": "Image encoding. Default \"png\". Explicit png/jpeg/webp MUST be honored: the Node MUST NOT silently substitute another format (unsupported format such as webp without a WebP encoder -> OPS718; an image that cannot fit max_bytes -> OPS719). \"auto\" lets the Node choose png or jpeg (or webp) and report it in mime_type."
           },
           "quality": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "default": 85
+            "default": 85,
+            "description": "Encoder quality 1..100, default 85. Applies to lossy encodings (jpeg, webp); ignored for png (lossless)."
           },
           "max_width": {
             "type": "integer",
             "minimum": 320,
             "maximum": 3840,
-            "description": "Optional downscale width limit in pixels."
+            "description": "Optional downscale width limit in pixels. Aspect ratio MUST be preserved and the Node MUST NOT upscale; resulting width <= max_width (height scaled proportionally, rounded to nearest integer, at least 1). Any high-quality resampling filter (bilinear or better — bilinear, bicubic, Lanczos, box) SHOULD be used; nearest-neighbor is discouraged. Result width/height are the encoded image pixels; rect is unaffected."
           },
           "max_bytes": {
             "type": "integer",
             "minimum": 1024,
-            "description": "Optional maximum encoded image size in bytes."
+            "description": "Optional maximum encoded image size in bytes (>= 1024). With an explicit format the Node MUST NOT silently switch format to fit: if the image cannot fit max_bytes (even at the requested quality) it fails with OPS719 ENCODE_TOO_LARGE. With format \"auto\" the Node MAY lower quality or downscale to fit and fails with OPS719 if it still cannot."
           },
           "live_options": {
             "type": "object",
@@ -2288,13 +2426,16 @@
               "fps": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 10
+                "maximum": 10,
+                "description": "Frames per second, 1..10. Default 5 when omitted."
               },
               "max_frames": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1,
+                "description": "Stop the stream after this many frames accepted by /live (stopped_reason max_frames). When omitted the stream is unlimited and continues until 410 DAT604 (live_gone), cancellation, or error."
               }
-            }
+            },
+            "description": "Options for live: true. When live_options is omitted entirely, fps defaults to 5 and max_frames is unlimited."
           }
         },
         "not": {
@@ -2311,7 +2452,7 @@
             }
           ]
         },
-        "description": "When both window_id and screen are omitted, defaults to \"screen\" (primary monitor). Uses exclusive group std.desktop.capture so live: true streams do not block std.input.send."
+        "description": "When both window_id and screen are omitted, defaults to \"screen\" (primary monitor). Uses exclusive group std.desktop.capture so live: true streams do not block std.input.send. Coordinate space and rect semantics are defined in SPEC §12 (Coordinate spaces). max_bytes with an explicit format never changes format."
       },
       "output_schema": {
         "oneOf": [
@@ -2324,17 +2465,19 @@
               },
               "capture_id": {
                 "type": "string",
-                "description": "Opaque identifier proving the capture geometry for subsequent std.input.send / std.input.send_screen calls. Server/Node MUST invalidate capture_id on window/monitor resize, move, DPI change, focus/secure-desktop transition, node stop/disconnect, or after the Node-enforced TTL (recommended 60s, max 300s). Stale capture_id returns 409 OPS703."
+                "description": "Opaque identifier proving the capture geometry (rect, coord_space, target) for subsequent std.input.send / std.input.send_screen / std.desktop.elements calls. The Node MUST invalidate capture_id on window/monitor resize, move, DPI change, foreground-window change away from or into the target, secure-desktop transition, stop/disconnect, or TTL expiry (recommended 60 s advisory, max 300 s MUST — Node-enforced, not reported here). The Node validates geometry at input time against the captured rect; a stale, expired or unknown capture_id returns 409 OPS703. See SPEC §15 for detection guidance."
               },
               "width": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 16384
+                "maximum": 16384,
+                "description": "Encoded image pixel width (after max_width downscaling). Never used for coordinate math — use rect."
               },
               "height": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 16384
+                "maximum": 16384,
+                "description": "Encoded image pixel height (after max_width downscaling). Never used for coordinate math — use rect."
               },
               "size": {
                 "type": "integer",
@@ -2352,7 +2495,8 @@
                 ]
               },
               "rect": {
-                "$ref": "#/$defs/rect"
+                "$ref": "#/$defs/rect",
+                "description": "Captured area in coord_space (absolute virtual-desktop coordinates for desktop spaces). Pixel and normalized input coordinate math always uses this rect, never width/height."
               },
               "coord_space": {
                 "type": "string",
@@ -2362,25 +2506,18 @@
                   "dp",
                   "framebuffer"
                 ],
-                "default": "physical_virtual_desktop"
+                "default": "physical_virtual_desktop",
+                "description": "Unit of rect and of pixel coordinates in std.input.send / std.input.send_screen: physical_virtual_desktop = physical pixels in the OS virtual desktop (primary top-left at (0,0), monitors left/above have negative x/y; default); logical_points = OS logical points (e.g. macOS/iOS points); dp = Android density-independent pixels; framebuffer = raw device framebuffer pixels (KVM/IPMI/v4l2/framebuffer), origin at the framebuffer top-left."
               },
               "actual_capture_mode": {
                 "type": "string",
-                "enum": [
-                  "wgc",
-                  "gdi",
-                  "screencapturekit",
-                  "pipewire",
-                  "xshm",
-                  "mediaprojection",
-                  "replaykit",
-                  "v4l2",
-                  "ipmi",
-                  "framebuffer"
-                ]
+                "pattern": "^[a-z0-9_.-]+$",
+                "description": "Backend actually used: known values wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer, or an implementation-defined name matching ^[a-z0-9_.-]+$. REQUIRED in the single-capture result: with capture_mode auto the Node MUST report the chosen backend here; when an explicit capture_mode fell back, actual_capture_mode differs and capture_fallback_reason MUST be set."
               },
               "capture_fallback_reason": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+$",
+                "description": "Why actual_capture_mode differs from the requested capture_mode. Omitted when the requested backend was used (or auto succeeded without fallback). Recommended vocabulary (non-normative): wgc_unsupported, wgc_denied, wgc_timeout, wgc_capture_failed, wgc_backoff, backend_unsupported, backend_denied, backend_timeout, backend_failed, auto_no_backend, policy_disabled. Other lowercase names matching ^[a-z0-9_.-]+$ are allowed and MUST NOT be rejected by the Server."
               },
               "window_title": {
                 "type": "string"
@@ -2395,7 +2532,8 @@
               "height",
               "size",
               "sha256",
-              "mime_type"
+              "mime_type",
+              "actual_capture_mode"
             ]
           },
           {
@@ -2407,11 +2545,13 @@
               },
               "frames_sent": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Number of frames accepted by /live (204 responses)."
               },
               "last_frame_seq": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Highest Node-Frame-Seq sent (0 when no frame was sent). Node-Frame-Seq starts at 1 for the first frame of the job and increases by 1 per frame sent; it is never reset within a job."
               },
               "stopped_reason": {
                 "type": "string",
@@ -2420,7 +2560,8 @@
                   "cancelled",
                   "max_frames",
                   "error"
-                ]
+                ],
+                "description": "Why the stream ended: live_gone (410 DAT604 received), cancelled (job cancellation observed; result state cancelled with JOB505), max_frames (live_options.max_frames frames accepted), error (Node-side failure; result state failed and result.error MUST be set). The first condition to occur wins; if a cancellation is observed at the same time as another stop condition, cancelled wins."
               }
             },
             "required": [
@@ -2464,30 +2605,35 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List accessibility/UI elements for a window or capture: {elements: [...]} (max 500 elements). An unknown window_id or monitor reports OPS716; OS access denial reports OPS715.",
-      "summary_ja": "ウィンドウまたはキャプチャの UI 要素一覧を返す: {elements: [...]}（最大 500 件）。不明な window_id・モニタは OPS716、OS のアクセス拒否は OPS715 で報告する。",
+      "summary": "List accessibility/UI elements for a window or capture: {elements: [...], truncated} (max 500 elements). Elements may carry parent_id and depth; id is unique within one response. Zero matches return an empty list with 200 (not an error); disabled elements are listed with enabled:false. Filters: role (exact, case-insensitive), name (case-insensitive substring), max_depth. Unknown window_id/element -> OPS716; OS access denial -> OPS715.",
+      "summary_ja": "ウィンドウまたはキャプチャの UI 要素一覧を返す: {elements: [...], truncated}（最大 500 件）。要素は任意で parent_id と depth を持ち、id は 1 応答内で一意。0 件一致は空配列で 200（エラーではない）。無効要素は enabled:false で含める。フィルタは role（完全一致・大小文字非区別）、name（部分一致・大小文字非区別）、max_depth。不明な window_id／要素は OPS716、OS のアクセス拒否は OPS715。",
       "input_schema": {
         "type": "object",
         "properties": {
           "window_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Target window; elements are enumerated within this window."
           },
           "capture_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Capture whose rect/coord_space are the reference for rect, center and bounds_norm. A capture_id from a max_width-downscaled screenshot is accepted (coordinate math uses rect, never image width/height)."
           },
           "role": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Filter: exact, case-insensitive match against the element role string."
           },
           "name": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Filter: case-insensitive substring match against the element name (Unicode simple case fold)."
           },
           "max_depth": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 32
+            "maximum": 32,
+            "description": "Filter: return only elements with depth <= max_depth (0 = top-level/root elements). Parent-chain elements within the limit are included."
           }
         },
         "anyOf": [
@@ -2513,31 +2659,48 @@
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Opaque element identifier. MUST be unique within one response. Valid for subsequent std.input.send calls while the referenced capture/window geometry is unchanged and within the capture_id lifetime (same TTL/invalidation as capture_id: recommended 60 s, max 300 s). Unknown or expired element_id returns OPS716."
                 },
                 "role": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Element role. Recommended vocabulary (non-normative): window, dialog, menu, menubar, menuitem, toolbar, button, checkbox, radio, switch, text, textbox, password, combobox, list, listitem, table, cell, tree, treeitem, tab, tablist, slider, progressbar, image, link, scrollbar, group, pane, document, unknown. Free string; platform-native roles are allowed."
                 },
                 "name": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Human-readable accessible name."
                 },
                 "rect": {
-                  "$ref": "#/$defs/rect"
+                  "$ref": "#/$defs/rect",
+                  "description": "Element bounding rectangle in the output coord_space (absolute coordinates, e.g. virtual-desktop physical pixels)."
                 },
                 "enabled": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "False when the element is disabled; disabled elements are still listed."
                 },
                 "value": {
                   "type": "string"
                 },
                 "focused": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "True when the element currently has keyboard focus."
                 },
                 "bounds_norm": {
-                  "$ref": "#/$defs/rect"
+                  "$ref": "#/$defs/norm_rect",
+                  "description": "Normalized bounding box (integers 0..1000 per axis) relative to the reference rect: the target window's rect, or the capture rect when capture_id is supplied. x = clamp(floor((rect.x - ref.x) * 1000 / max(ref.width - 1, 1)), 0, 1000) (same normalized scale as coord_mode normalized: n -> clamp(floor(n*(size-1)/1000),0,size-1)); width = clamp(round(rect.width * 1000 / ref.width), 0, 1000), height likewise against ref.height."
                 },
                 "center": {
-                  "$ref": "#/$defs/point"
+                  "$ref": "#/$defs/point",
+                  "description": "Element center in the output coord_space (absolute). This is the point std.input.send uses when element_id fills omitted coordinates."
+                },
+                "parent_id": {
+                  "type": "string",
+                  "description": "id of the parent element in the same response; absent for top-level/root elements. When present it MUST equal the id of another element in the same response."
+                },
+                "depth": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tree depth: 0 for top-level/root elements, parent depth + 1 for children. max_depth filters on this value."
                 }
               },
               "required": [
@@ -2547,13 +2710,29 @@
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when more than 500 elements exist."
+            "description": "True when more than 500 elements match (the first 500 in pre-order are returned)."
+          },
+          "capture_id": {
+            "type": "string",
+            "description": "Echo of the input capture_id when one was supplied."
+          },
+          "coord_space": {
+            "type": "string",
+            "enum": [
+              "physical_virtual_desktop",
+              "logical_points",
+              "dp",
+              "framebuffer"
+            ],
+            "default": "physical_virtual_desktop",
+            "description": "Coordinate space of rect and center (same vocabulary as std.desktop.screenshot coord_space)."
           }
         },
         "required": [
           "elements",
           "truncated"
-        ]
+        ],
+        "description": "Elements are ordered depth-first pre-order. id MUST be unique within one response. Zero matches returns {elements: [], truncated: false} with HTTP 200 (not an error). Disabled elements are included with enabled: false. truncated is true when more than 500 matching elements exist (the first 500 in pre-order are returned)."
       }
     },
     {
@@ -2566,13 +2745,14 @@
       "exclusive": "std.desktop.session",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Window control: focus | minimize | maximize | restore | close | move | resize.",
-      "summary_ja": "ウィンドウ操作: focus | minimize | maximize | restore | close | move | resize。",
+      "summary": "Window control: focus | minimize | maximize | restore | close | move | resize. move x/y = virtual-desktop physical pixels of the outer frame top-left; resize width/height = outer frame size in physical pixels. force is valid only with close (force=true forcibly terminates the owning process). state reports the window state after the action. An unknown or already-closed window_id returns OPS716.",
+      "summary_ja": "ウィンドウ操作: focus | minimize | maximize | restore | close | move | resize。move の x/y は外枠左上の 仮想デスクトップ物理ピクセル、resize の width/height は外枠の物理ピクセルサイズ。force は close でのみ有効（force=true は所有プロセスを強制終了）。state は操作後のウィンドウ状態を返す。不明／閉じた window_id は OPS716。",
       "input_schema": {
         "type": "object",
         "properties": {
           "window_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Target window. An unknown or already-closed window_id returns OPS716 TARGET_NOT_FOUND."
           },
           "action": {
             "type": "string",
@@ -2587,24 +2767,29 @@
             ]
           },
           "x": {
-            "type": "integer"
+            "type": "integer",
+            "description": "move: X of the window's outer frame (including title bar and borders) top-left in virtual-desktop physical pixels (same space as monitor rects; negative on monitors left of/above the primary)."
           },
           "y": {
-            "type": "integer"
+            "type": "integer",
+            "description": "move: Y of the window's outer frame (including title bar and borders) top-left in virtual-desktop physical pixels."
           },
           "width": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 32768
+            "maximum": 32768,
+            "description": "resize: outer window frame width in physical pixels (including borders and title bar, not client area), 1..32768."
           },
           "height": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 32768
+            "maximum": 32768,
+            "description": "resize: outer window frame height in physical pixels (including borders and title bar, not client area), 1..32768."
           },
           "force": {
             "type": "boolean",
-            "default": false
+            "default": false,
+            "description": "Valid only with action \"close\". false (default): request a normal close (WM_CLOSE / window close) and report the state after a bounded wait. true: skip the graceful path and forcibly terminate the window's owning process (e.g. TerminateProcess / taskkill /F); used when the application does not respond. force: true with any other action is invalid (TRN101)."
           }
         },
         "required": [
@@ -2647,8 +2832,30 @@
                 "height"
               ]
             }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "not": {
+                    "const": "close"
+                  }
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "properties": {
+                "force": {
+                  "const": false
+                }
+              }
+            }
           }
-        ]
+        ],
+        "description": "Window control. move/resize take virtual-desktop physical pixels of the outer window frame; a minimized/maximized window is restored to normal before move/resize. force: true is valid only with close. An unknown or closed window_id returns OPS716 TARGET_NOT_FOUND."
       },
       "output_schema": {
         "type": "object",
@@ -2657,7 +2864,8 @@
             "type": "string"
           },
           "rect": {
-            "$ref": "#/$defs/rect"
+            "$ref": "#/$defs/rect",
+            "description": "Window outer-frame rectangle after the action in virtual-desktop physical pixels."
           },
           "window_title": {
             "type": "string"
@@ -2673,7 +2881,8 @@
               "maximized",
               "closed",
               "unknown"
-            ]
+            ],
+            "description": "Window state after the action completed: normal | minimized | maximized | closed | unknown. close: closed when the window no longer exists after the action (always for force: true once termination succeeds; after a bounded wait for graceful close), otherwise the remaining state (e.g. normal). focus/minimize/maximize/restore/move/resize: resulting state (move/resize restore a maximized/minimized window to normal first). unknown when the Node cannot determine it."
           }
         },
         "required": [
@@ -2691,8 +2900,8 @@
       "exclusive": "std.desktop.session",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Window-scoped input; window_id + (capture_id or element_id) MUST; actions 1-100, combined wait <= 60s, long_press 50-30000 ms, type_text <= 4096 UTF-8 bytes, paste <= 256 KiB.",
-      "summary_ja": "ウィンドウ対象の入力。window_id と (capture_id または element_id) が必須。actions 1〜100 件、待機合計 60 秒以内、long_press 50〜30000 ms、type_text 4096 UTF-8 バイト以内、paste 256 KiB 以内。",
+      "summary": "Window-scoped input; window_id + (capture_id or element_id) MUST; actions 1-100, combined wait <= 60s (exceeding -> TRN101), long_press 50-30000 ms, type_text <= 4096 UTF-8 bytes, paste <= 256 KiB. Pixel coordinates are relative to the target capture rect origin; normalized 0..1000 maps onto rect.width/rect.height, never the scaled image.",
+      "summary_ja": "ウィンドウ対象の入力。window_id と (capture_id または element_id) が必須。actions 1〜100 件、待機合計 60 秒以内（超過は TRN101）、long_press 50〜30000 ms、type_text 4096 UTF-8 バイト以内、paste 256 KiB 以内。pixel 座標は対象キャプチャの rect 原点からの相対、normalized 0..1000 は拡大縮小後の画像ではなく rect.width/rect.height に写像する。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -2703,11 +2912,13 @@
           },
           "capture_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Capture of this window_id whose rect and coord_space define pixel coordinates and bounds. A capture_id for another window returns OPS703."
           },
           "element_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Element resolved within window_id: the Node re-enumerates UI elements and MUST find a unique enabled element in window_id. Not found (including an element belonging to another window) -> OPS716; multiple matches or the matched element is disabled -> OPS712. When element_id is given, omitted pointer coordinates are filled with the element center."
           },
           "actions": {
             "$ref": "#/$defs/action_list"
@@ -2719,7 +2930,7 @@
               "normalized"
             ],
             "default": "pixel",
-            "description": "pixel (physical pixels, default) or normalized (0..1000 mapped onto target rect)."
+            "description": "pixel (default): integers relative to the target capture rect origin, x in 0..rect.width-1 and y in 0..rect.height-1 (outside -> OPS705). normalized: numbers 0..1000 mapped onto rect.width/rect.height via clamp(floor(n*(size-1)/1000),0,size-1) — never onto the scaled image width/height."
           }
         },
         "required": [
@@ -2738,7 +2949,7 @@
             ]
           }
         ],
-        "description": "Window-scoped input. Provide capture_id or element_id (or both). When element_id is used alone, the Node re-enumerates UI elements, ensures a unique enabled match, and fills missing (x, y) with the element center. Empty window_id MUST NOT fall back to \"screen\".",
+        "description": "Window-scoped input. Provide capture_id or element_id (or both). Pixel coordinates are relative to the target capture rect origin; normalized coordinates map onto rect.width/rect.height. When element_id is given, omitted pointer coordinates (x/y and drag/swipe endpoints x1/y1/x2/y2) are filled with the element center; element_id must resolve within window_id (unknown/other window -> OPS716, multiple/disabled -> OPS712). Without element_id, move, double_click, right_click and drag/swipe require their coordinates (schema -> TRN101); click/mouse actions with x,y omitted act at the current pointer position. Empty window_id MUST NOT fall back to \"screen\".",
         "allOf": [
           {
             "if": {
@@ -2791,6 +3002,153 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "anyOf": [
+                {
+                  "not": {
+                    "required": [
+                      "coord_mode"
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "coord_mode": {
+                      "const": "pixel"
+                    }
+                  },
+                  "required": [
+                    "coord_mode"
+                  ]
+                }
+              ]
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "properties": {
+                      "x": {
+                        "type": "integer"
+                      },
+                      "y": {
+                        "type": "integer"
+                      },
+                      "x1": {
+                        "type": "integer"
+                      },
+                      "y1": {
+                        "type": "integer"
+                      },
+                      "x2": {
+                        "type": "integer"
+                      },
+                      "y2": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "not": {
+                "required": [
+                  "element_id"
+                ]
+              }
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "move"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "double_click"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "right_click"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "drag",
+                                "swipe"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x1",
+                            "y1",
+                            "x2",
+                            "y2"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
           }
         ]
       },
@@ -2817,19 +3175,20 @@
       "exclusive": "std.desktop.session",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Screen-scoped input with separate permission/approval for screen | screen:all | monitor:n; capture_id and monitor Rect bounds check MUST; empty window_id defaulting to \"screen\" is forbidden.",
-      "summary_ja": "画面対象の入力。screen | screen:all | monitor:n ごとに別権限・別承認が必須。capture_id とモニタ矩形の範囲チェックが必須。空の window_id を \"screen\" にフォールバックすることは禁止。",
+      "summary": "Screen-scoped input with separate permission/approval for screen | screen:all | monitor:<n> (n = std.desktop.monitors[].index); capture_id and monitor Rect bounds check MUST; combined wait <= 60s (exceeding -> TRN101). Pixel coordinates are absolute in the capture's coord_space; normalized 0..1000 maps onto the named screen rect (rect.x + clamp(floor(n*(size-1)/1000),0,size-1)). Empty window_id defaulting to \"screen\" is forbidden.",
+      "summary_ja": "画面対象の入力。screen | screen:all | monitor:<n>（n は std.desktop.monitors[].index）ごとに別権限・別承認が必須。capture_id とモニタ矩形の範囲チェック必須、待機合計 60 秒以内（超過は TRN101）。pixel 座標は capture の coord_space の絶対座標、normalized 0..1000 は対象画面の rect に写像（rect.x + clamp(floor(n*(size-1)/1000),0,size-1)）。空の window_id を \"screen\" にフォールバックすることは禁止。",
       "input_schema": {
         "type": "object",
         "properties": {
           "screen": {
             "type": "string",
             "pattern": "^(screen|screen:all|monitor:(0|[1-9][0-9]*))$",
-            "description": "\"screen\", \"screen:all\", or \"monitor:<n>\" (n >= 0)."
+            "description": "\"screen\" (primary monitor), \"screen:all\" (whole virtual desktop bounding rect), or \"monitor:<n>\" where n is the index in std.desktop.monitors; must match the screen target of capture_id."
           },
           "capture_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Capture of this screen target; its rect and coord_space define pixel coordinates and the bounds check. A capture_id for a different screen target, or a stale/expired capture_id, returns OPS703."
           },
           "actions": {
             "$ref": "#/$defs/action_list"
@@ -2841,7 +3200,7 @@
               "normalized"
             ],
             "default": "pixel",
-            "description": "pixel (physical pixels, default) or normalized (0..1000 mapped onto target rect)."
+            "description": "pixel (default): absolute integers in the capture's coord_space (virtual-desktop physical pixels may be negative), bounds-checked against the named screen rect (outside -> OPS705). normalized: numbers 0..1000 mapped onto the named screen rect: x = rect.x + clamp(floor(n*(rect.width-1)/1000),0,rect.width-1), y = rect.y + clamp(floor(n*(rect.height-1)/1000),0,rect.height-1)."
           }
         },
         "required": [
@@ -2901,8 +3260,154 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "anyOf": [
+                {
+                  "not": {
+                    "required": [
+                      "coord_mode"
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "coord_mode": {
+                      "const": "pixel"
+                    }
+                  },
+                  "required": [
+                    "coord_mode"
+                  ]
+                }
+              ]
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "properties": {
+                      "x": {
+                        "type": "integer"
+                      },
+                      "y": {
+                        "type": "integer"
+                      },
+                      "x1": {
+                        "type": "integer"
+                      },
+                      "y1": {
+                        "type": "integer"
+                      },
+                      "x2": {
+                        "type": "integer"
+                      },
+                      "y2": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "actions"
+              ]
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "move"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "double_click"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "const": "right_click"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x",
+                            "y"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "drag",
+                                "swipe"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "x1",
+                            "y1",
+                            "x2",
+                            "y2"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
           }
-        ]
+        ],
+        "description": "Screen-scoped input. Pixel coordinates are absolute in the capture's coord_space; normalized coordinates map onto the named screen rect. Without element_id (send_screen has none), move, double_click, right_click and drag/swipe require their coordinates (schema -> TRN101); click/mouse actions with x,y omitted act at the current pointer position. Coordinates outside the named screen rect return OPS705."
       },
       "output_schema": {
         "type": "object",
@@ -2927,8 +3432,8 @@
       "exclusive": "std.desktop.session",
       "idempotent": true,
       "cancellable": true,
-      "summary": "Read clipboard text (max 256 KiB); {text} plus optional data_base64 / charset. MUST respect OS password-manager/concealed clipboard exclusion markers.",
-      "summary_ja": "クリップボードのテキストを取得する（最大 256 KiB）。{text} に任意で data_base64 / charset を付ける。 OS のパスワードマネージャー／機密除外マーカーを尊重必須。",
+      "summary": "Read clipboard text (max 256 KiB). MUST respect OS password-manager/concealed clipboard markers: concealed content is withheld and reported as {text: \"\", sensitive: true}. Result: required text plus optional sensitive, data_base64, charset, truncated (truncated MUST be true when cut at 256 KiB).",
+      "summary_ja": "クリップボードのテキストを取得する（最大 256 KiB）。OS のパスワードマネージャー／機密除外マーカーを尊重必須: 機密扱いの内容は返さず {text: \"\", sensitive: true} として報告する。結果は必須の text に任意で sensitive・data_base64・charset・truncated（256 KiB で切り詰めた場合は truncated を true に必須）。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -2937,17 +3442,25 @@
         "type": "object",
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "Clipboard text decoded as Unicode. Empty string \"\" when sensitive is true."
           },
           "data_base64": {
-            "type": "string"
+            "type": "string",
+            "description": "Raw clipboard bytes in standard base64 (RFC 4648 §4, with padding). Included when the clipboard payload is not Unicode text or cannot be represented losslessly in text with charset; MUST be omitted when sensitive is true."
           },
           "charset": {
-            "type": "string"
+            "type": "string",
+            "description": "IANA name of the source bytes' encoding (e.g. utf-8, windows-31j, utf-16le). Describes the raw clipboard bytes (and the encoding of data_base64 when present); text is always the decoded Unicode content."
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when clipboard content exceeded 256 KiB and was truncated."
+            "description": "MUST be true when the content exceeded 256 KiB and was truncated; false or omitted otherwise."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when the clipboard content carries an OS concealed/password-manager marker (ExcludeClipboardContentFromMonitorProcessing, org.nspasteboard.ConcealedType, x-kde-passwordManagerHint, EXTRA_IS_SENSITIVE). The Node MUST NOT return the concealed content: text is \"\" and data_base64/charset are omitted."
           }
         },
         "required": [
@@ -2965,20 +3478,23 @@
       "exclusive": "std.desktop.session",
       "idempotent": true,
       "cancellable": true,
-      "summary": "Write clipboard text (max 256 KiB raw/UTF-8 bytes); provide either text or data_base64 (with optional charset).",
-      "summary_ja": "クリップボードへテキストを書き込む（最大 256 KiB）。text または data_base64（任意で charset）のどちらか一方を指定。",
+      "summary": "Write clipboard text (max 256 KiB raw/UTF-8 bytes); provide either text or data_base64 (oneOf). charset is valid only with data_base64 and is forbidden with text. Output requires bytes_written.",
+      "summary_ja": "クリップボードへテキストを書き込む（最大 256 KiB）。text または data_base64 の排他（oneOf）。charset は data_base64 でのみ有効で text との併用は禁止。出力は bytes_written が必須。",
       "input_schema": {
         "type": "object",
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "Unicode text to write (UTF-8); cannot be combined with charset or data_base64."
           },
           "data_base64": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Raw bytes to write, standard base64 with padding; may be combined with charset."
           },
           "charset": {
-            "type": "string"
+            "type": "string",
+            "description": "IANA charset name of data_base64 bytes; valid only with data_base64 (forbidden with text)."
           }
         },
         "oneOf": [
@@ -2992,7 +3508,20 @@
               "data_base64"
             ]
           }
-        ]
+        ],
+        "if": {
+          "required": [
+            "text"
+          ]
+        },
+        "then": {
+          "not": {
+            "required": [
+              "charset"
+            ]
+          }
+        },
+        "description": "Provide text XOR data_base64. charset is valid only with data_base64; charset with text is rejected (TRN101)."
       },
       "output_schema": {
         "type": "object",
@@ -3000,14 +3529,17 @@
           "bytes_written": {
             "type": "integer",
             "minimum": 0,
-            "description": "Number of UTF-8 or raw bytes written to the clipboard."
+            "description": "Number of UTF-8 or raw bytes written to the clipboard (required)."
           },
           "truncated": {
             "type": "boolean",
             "default": false,
             "description": "True if the OS or Node truncated the payload to enforce limits."
           }
-        }
+        },
+        "required": [
+          "bytes_written"
+        ]
       }
     },
     {
