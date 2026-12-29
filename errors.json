@@ -140,8 +140,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Each request nonce must be unique per keyid within the replay window (minimum 180 seconds).",
-      "description_ja": "各リクエストの nonce はリプレイ防止ウィンドウ（最低180秒）内で keyid ごとに一意でなければなりません。"
+      "description_en": "Each request nonce must be unique per keyid within the replay window (minimum 180 seconds). On dual-signed PUT /keys, a replayed nonce on either sig1 or sig2 returns AUT203 (invalid signatures return AUT202).",
+      "description_ja": "各リクエストの nonce はリプレイ防止ウィンドウ（最低180秒）内で keyid ごとに一意でなければなりません。二重署名の PUT /keys では sig1・sig2 のどちらかで nonce が再利用された場合に AUT203 を返します（署名検証の失敗は AUT202）。"
     },
     {
       "code": "AUT204",
@@ -177,11 +177,11 @@
       "code": "AUT207",
       "name": "NODE_STOPPED",
       "http_status": 403,
-      "scope": "http",
+      "scope": "both",
       "retryable": false,
       "deprecated": false,
-      "description_en": "No new jobs may start while either Node-side or Server-side stopped is true.",
-      "description_ja": "Node側またはServer側のどちらかが停止中の場合、新しいジョブを開始できません。"
+      "description_en": "No new jobs may start while either Node-side or Server-side stopped is true. A stopped Node refuses a new job with AUT207 in the ack rejection (accepted=false with error) or reports AUT207 in result.error when a job stops mid-run.",
+      "description_ja": "Node側またはServer側のどちらかが停止中の場合、新しいジョブを開始できません。停止中のNodeは新規ジョブを ack 拒否（accepted=false の error）で AUT207 を返し、実行中のジョブが途中で停止した場合は result.error で AUT207 を報告します。"
     },
     {
       "code": "CRP301",
@@ -190,8 +190,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned on production endpoints when policy requires E2EE and the request was sent in plaintext, or when the selected E2EE suite is disabled by disabled[]. The Node should re-run PUT /node/v{major}/e2ee.",
-      "description_ja": "本番エンドポイントに平文でアクセスした場合、または選択した E2EE スイートが disabled[] で無効化されている場合に返されます。Node は PUT /node/v{major}/e2ee を再実行して状態を確認してください。"
+      "description_en": "Returned on production endpoints when policy requires E2EE and the request was sent in plaintext, when the selected E2EE suite is disabled by disabled[], or when negotiation is blocked because one side has policy=require and the other has supported=true with policy=off (blocked mode). The Node should re-run PUT /node/v{major}/e2ee.",
+      "description_ja": "本番エンドポイントに平文でアクセスした場合、選択した E2EE スイートが disabled[] で無効化されている場合、または片側が policy=require でもう片方が supported=true・policy=off のため交渉がブロックされた場合に返されます。Node は PUT /node/v{major}/e2ee を再実行して状態を確認してください。"
     },
     {
       "code": "CRP302",
@@ -200,8 +200,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when one side enforces policy=require against a peer with supported=false.",
-      "description_ja": "片側が policy=require で相手が supported=false の場合に返されます。"
+      "description_en": "Returned when either side enforces policy=require against a peer with supported=false (negotiation is blocked and plaintext production requests fail with HTTP 501).",
+      "description_ja": "どちらか一方が policy=require で相手が supported=false の場合に返されます（交渉はブロックされ、本番エンドポイントへの平文リクエストは HTTP 501 で失敗します）。"
     },
     {
       "code": "CRP303",
@@ -255,13 +255,13 @@
     },
     {
       "code": "JOB502",
-      "name": "MANIFEST_HASH_MISMATCH",
+      "name": "OPERATION_HASH_MISMATCH",
       "http_status": 409,
       "scope": "both",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Node MUST refuse to execute jobs whose operation_hash differs from its declared manifest.",
-      "description_ja": "Nodeは手元manifestの定義ハッシュと一致しないジョブを実行してはいけません。"
+      "description_en": "Node MUST refuse to execute jobs whose operation_hash differs from its declared manifest. operation_hash is the SHA-256 of RFC 8785 JCS of the exact operation object as sent (§14); this is the per-operation hash, not the heartbeat manifest_hash.",
+      "description_ja": "Node は operation_hash が手元 manifest の宣言と一致しないジョブを実行してはいけません。operation_hash は送信されたそのままの operation オブジェクトの RFC 8785 JCS に対する SHA-256 です（§14）。heartbeat の manifest_hash ではなく操作単位のハッシュです。"
     },
     {
       "code": "JOB503",
@@ -320,8 +320,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when CAS deduplicated size plus pending upload reservations exceeds storage_max_bytes. Latest file versions are never auto-deleted.",
-      "description_ja": "重複排除後のCAS容量と予約分が storage_max_bytes を超過した場合に返されます。最新版は自動削除されません。"
+      "description_en": "Returned when the receiving side has no room to accept this content upload (storage quota exhausted). A Server that enforces a total content storage quota advertises it as limits.storage_max_bytes in discovery and includes storage_max_bytes in this error object when the quota is known. Previously accepted content MUST NOT be auto-deleted to make room.",
+      "description_ja": "このコンテンツの受け入れ先の空き容量が足りず、アップロードを受け付けられない場合（ストレージ容量の上限超過）に返されます。総コンテンツ保存容量の上限を設ける Server は discovery の limits.storage_max_bytes で広告し、上限が既知の場合はこのエラーオブジェクトに storage_max_bytes を含めます。既存のコンテンツを空き容量のために自動削除してはいけません（MUST NOT）。"
     },
     {
       "code": "OPS701",
@@ -520,8 +520,68 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Target already exists (e.g., std.fs.write with if_mode=\"create_only\" or std.fs.mkdir without existing-ok).",
-      "description_ja": "対象が既に存在します（例: if_mode=\"create_only\" の std.fs.write や std.fs.mkdir）。"
+      "description_en": "Target already exists (e.g., std.fs.write with if_mode=\"create_only\", or std.fs.mkdir when the directory exists and parents is false).",
+      "description_ja": "対象が既に存在します（例: if_mode=\"create_only\" の std.fs.write、または parents が false で既存ディレクトリに対して行う std.fs.mkdir）。"
+    },
+    {
+      "code": "OPS715",
+      "name": "OS_ACCESS_DENIED",
+      "http_status": 403,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when the OS denies access to the target (ACL/permission denied, sharing violation, read-only or in-use file).",
+      "description_ja": "OS が対象へのアクセスを拒否した場合（ACL・権限不足、共有違反、読み取り専用ファイル、使用中のファイル）に返されます。"
+    },
+    {
+      "code": "OPS716",
+      "name": "TARGET_NOT_FOUND",
+      "http_status": 404,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when the target does not exist: a file or directory for std.fs.stat/read/move/delete, an unknown window_id, an unknown monitor:n, or an unknown element_id. Protocol identifiers such as job_id or pairing_id use TRN106 instead.",
+      "description_ja": "対象が存在しない場合に返されます: std.fs.stat/read/move/delete のファイル・ディレクトリ、不明な window_id、不明な monitor:n、不明な element_id。job_id や pairing_id などのプロトコル識別子が不明な場合は TRN106 です。"
+    },
+    {
+      "code": "OPS717",
+      "name": "COMMAND_LAUNCH_FAILED",
+      "http_status": 500,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when std.shell.exec cannot start the process (executable or shell not found, spawn failed). Distinct from OPS708, which reports a process that started and exited non-zero.",
+      "description_ja": "std.shell.exec がプロセスを起動できない場合（実行ファイルやシェルが見つからない、spawn 失敗）に返されます。起動後に非ゼロ終了した OPS708 とは区別します。"
+    },
+    {
+      "code": "OPS718",
+      "name": "UNSUPPORTED_PARAMETER",
+      "http_status": 400,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, system_action=\"lock_screen\", or capture_mode=\"wgc\" on Linux). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation.",
+      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、system_action=\"lock_screen\"、Linux での capture_mode=\"wgc\"）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。"
+    },
+    {
+      "code": "OPS719",
+      "name": "ENCODE_TOO_LARGE",
+      "http_status": 413,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when the encoded output cannot fit the requested max_bytes budget (e.g., a screenshot or file whose encoded size exceeds max_bytes). Distinct from OPS713, which is about dimensions and pixel count.",
+      "description_ja": "エンコード後の出力が要求された max_bytes の予算に収まらない場合（例: スクリーンショットやファイルのエンコード後サイズが max_bytes を超える）に返されます。解像度・画素数の上限である OPS713 とは区別します。"
+    },
+    {
+      "code": "DAT606",
+      "name": "IO_ERROR",
+      "http_status": 500,
+      "scope": "result",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Returned when an underlying I/O operation fails mid-transfer or mid-write (disk full, broken pipe, read/write error). Retryable for idempotent operations.",
+      "description_ja": "転送中・書き込み中に下位の I/O が失敗した場合（ディスク満杯、broken pipe、読み書きエラー）に返されます。冪等な操作では再試行可能です。"
     }
   ]
 }

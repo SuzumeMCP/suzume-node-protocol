@@ -49,7 +49,7 @@
 
 - ✍️ Releases are signed with **Ed25519** and published with **`SHA256SUMS.txt`** so implementations can verify updates.
 - 🤖 **Auto-sync is limited**: only non-breaking minor/patch releases **within the same protocol major** plus `disabled[]` kill-switch updates. It must **never auto-jump to a new major**, and must never auto-sync pre-release / draft builds.
-- 📡 External changes are advertised in two places only: pre-connection via `GET /.well-known/suzume-node` (`protocol_versions[]`, `transports[]`, `sig_algs[]`, `e2ee_suites[]`, `experimental_features{}`, `disabled[]`) and post-connection via `heartbeat` flags (`security_reload: true`, `protocol_reload: true`).
+- 📡 External changes are advertised in two places only: pre-connection via `GET /.well-known/suzume-node` (`protocol_versions[]`, `transports[]`, `sig_algs[]`, `e2ee_suites[]`, `experimental_features{}`, `disabled[]`, `security_advisories[]`, `signed_bundle`) and post-connection via `heartbeat` flags (`security_reload: true`, `protocol_reload: true`). The unsigned discovery fields are confirmed against the Ed25519-signed release bundle referenced by `signed_bundle`.
 
 ## 🔗 Related links
 

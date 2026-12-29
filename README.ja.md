@@ -49,7 +49,7 @@
 
 - ✍️ リリースは **Ed25519** 署名＋**`SHA256SUMS.txt`** での公開を推奨。実装は自動追従時に検証できます。
 - 🤖 **自動追従の範囲**: 同一 major 内の非破壊 minor/patch と `disabled[]` キルスイッチ更新のみ。**major の自動跨ぎは禁止**、プレリリース／ドラフトも自動追従禁止です。
-- 📡 外部変更の広告は 2 箇所だけ: 接続前は `GET /.well-known/suzume-node`（`protocol_versions[]`・`transports[]`・`sig_algs[]`・`e2ee_suites[]`・`experimental_features{}`・`disabled[]`）、接続後は `heartbeat` のフラグ（`security_reload: true` / `protocol_reload: true`）。
+- 📡 外部変更の広告は 2 箇所だけ: 接続前は `GET /.well-known/suzume-node`（`protocol_versions[]`・`transports[]`・`sig_algs[]`・`e2ee_suites[]`・`experimental_features{}`・`disabled[]`・`security_advisories[]`・`signed_bundle`）、接続後は `heartbeat` のフラグ（`security_reload: true` / `protocol_reload: true`）。署名なしの discovery は `signed_bundle` が指す Ed25519 署名済みリリースバンドルで裏付けます。
 
 ## 🔗 関連リンク
 

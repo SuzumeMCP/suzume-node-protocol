@@ -7,8 +7,13 @@ Checks performed:
      (and protocol.json wire_schemas endpoints compile when present).
   3. errors.json has unique ABC123 codes, the required fields, and no
      message / message_ja keys anywhere recursively.
-  4. Operation names and exclusive groups follow the three-prefix naming rules.
+  4. Operation names and exclusive groups follow the three-prefix naming rules
+     (x. names need at least x_min_segments dot-separated segments, minimum 4).
   5. Relative Markdown links in the checked docs resolve to files in the repo.
+  6. The error catalog tables in SPEC.md / SPEC.ja.md match errors.json exactly.
+  7. Wave 1 invariants: discovery exposes every default_limits key plus
+     security_advisories and signed_bundle, the prefixed_name schema agrees with
+     x_min_segments, and the Wave 1 error codes/scopes are present.
 """
 
 from __future__ import annotations
@@ -39,6 +44,9 @@ NAME_CHARS_RE = re.compile(r"^[a-z0-9._-]+$")
 FENCED_CODE_RE = re.compile(r"^\s*(```+|~~~+)")
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 INLINE_LINK_RE = re.compile(r"!?\[[^\]\n]*\]\(([^)\n]+)\)")
+CATALOG_ROW_RE = re.compile(
+    r"^\|\s*`([A-Z]{3}[0-9]{3})`\s*\|\s*`([A-Z0-9_]+)`\s*\|\s*(\d+)\s*\|\s*`(http|result|both)`\s*\|\s*`(true|false)`\s*\|\s*(.*?)\s*\|\s*$"
+)
 REF_DEF_RE = re.compile(r"^\s*\[[^\]\n]+\]:\s*(\S+)")
 HTML_ATTR_RE = re.compile(r"""\b(?:href|src)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -244,7 +252,7 @@ def validate_errors(errors, failures: list[str]) -> None:
                 failures.append(f"{label}: {bool_field} must be a boolean")
 
 
-def validate_name(value: str, label: str, failures: list[str]) -> None:
+def validate_name(value: str, label: str, failures: list[str], x_min_segments: int = 4) -> None:
     if not isinstance(value, str) or not value:
         failures.append(f"{label}: must be a non-empty string")
         return
@@ -259,8 +267,10 @@ def validate_name(value: str, label: str, failures: list[str]) -> None:
     parts = value.split(".")
     if any(part == "" for part in parts):
         failures.append(f"{label}: {value!r} contains an empty dot-separated segment")
-    if value.startswith("x.") and len(parts) < 3:
-        failures.append(f"{label}: {value!r} must have at least 3 dot-separated segments")
+    if value.startswith("x.") and len(parts) < x_min_segments:
+        failures.append(
+            f"{label}: {value!r} must have at least {x_min_segments} dot-separated segments"
+        )
     if value.startswith(("std.", "dev.")) and len(parts) < 3:
         failures.append(f"{label}: {value!r} must have at least 3 dot-separated segments")
 
@@ -271,6 +281,11 @@ def validate_names(operations, failures: list[str]) -> None:
     ops = operations.get("operations")
     if not isinstance(ops, list):
         return
+    rules = operations.get("namespace_rules")
+    x_min_segments = rules.get("x_min_segments", 4) if isinstance(rules, dict) else 4
+    if isinstance(x_min_segments, bool) or not isinstance(x_min_segments, int) or x_min_segments < 2:
+        failures.append("operations.json: namespace_rules.x_min_segments must be an integer >= 2")
+        x_min_segments = 4
     seen: dict[str, int] = {}
     for index, op in enumerate(ops):
         if not isinstance(op, dict):
@@ -279,7 +294,7 @@ def validate_names(operations, failures: list[str]) -> None:
         if not isinstance(name, str):
             failures.append(f"operations.json operations[{index}]: name must be a string")
             continue
-        validate_name(name, f"operations.json operations[{index}].name", failures)
+        validate_name(name, f"operations.json operations[{index}].name", failures, x_min_segments)
         if name in seen:
             failures.append(
                 f"operations.json operations[{index}]: duplicate operation name {name!r} "
@@ -289,7 +304,7 @@ def validate_names(operations, failures: list[str]) -> None:
             seen[name] = index
         exclusive = op.get("exclusive")
         if exclusive is not None:
-            validate_name(exclusive, f"operations.json {name}.exclusive", failures)
+            validate_name(exclusive, f"operations.json {name}.exclusive", failures, x_min_segments)
 
 
 def strip_fenced_code(text: str) -> str:
@@ -327,6 +342,152 @@ def extract_links(text: str) -> list[str]:
     for match in HTML_ATTR_RE.finditer(text):
         links.append(match.group(1).strip())
     return links
+
+
+def validate_spec_catalog(errors, failures: list[str]) -> None:
+    """Keep the §11.1 catalog tables in SPEC.md / SPEC.ja.md equal to errors.json."""
+    if errors is None:
+        return
+    entries = errors.get("errors")
+    if not isinstance(entries, list):
+        return
+    by_code = {e.get("code"): e for e in entries if isinstance(e, dict)}
+    for doc_name, desc_key in (("SPEC.md", "description_en"), ("SPEC.ja.md", "description_ja")):
+        doc = ROOT / doc_name
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        rows: dict[str, tuple] = {}
+        for line in text.splitlines():
+            match = CATALOG_ROW_RE.match(line)
+            if match:
+                rows[match.group(1)] = (
+                    match.group(2),
+                    int(match.group(3)),
+                    match.group(4),
+                    match.group(5) == "true",
+                    match.group(6),
+                )
+        for code in by_code:
+            if code not in rows:
+                failures.append(f"{doc_name}: error catalog is missing {code}")
+        for code, row in rows.items():
+            entry = by_code.get(code)
+            if entry is None:
+                failures.append(f"{doc_name}: error catalog lists unknown code {code}")
+                continue
+            expected = (
+                entry.get("name"),
+                entry.get("http_status"),
+                entry.get("scope"),
+                bool(entry.get("retryable")),
+            )
+            if row[:4] != expected:
+                failures.append(
+                    f"{doc_name}: catalog row for {code} has {row[:4]!r}, errors.json has {expected!r}"
+                )
+            desc_doc = row[4].replace("`", "").strip()
+            desc_json = (entry.get(desc_key) or "").replace("`", "").strip()
+            if desc_doc != desc_json:
+                failures.append(
+                    f"{doc_name}: catalog description for {code} differs from errors.json {desc_key}"
+                )
+        count_match = re.search(r"### 11\.1 .*全(\d+)件", text)
+        if count_match and int(count_match.group(1)) != len(entries):
+            failures.append(
+                f"{doc_name}: §11.1 heading says {count_match.group(1)} codes, errors.json has {len(entries)}"
+            )
+
+
+def validate_wave1_invariants(protocol, operations, errors, failures: list[str]) -> None:
+    if operations is not None:
+        rules = operations.get("namespace_rules")
+        if not isinstance(rules, dict):
+            failures.append("operations.json: namespace_rules must be an object")
+        elif rules.get("x_min_segments") != 4:
+            failures.append(
+                "operations.json: namespace_rules.x_min_segments must be 4 "
+                f"(got {rules.get('x_min_segments')!r})"
+            )
+
+    if protocol is not None:
+        wire = protocol.get("wire_schemas") or {}
+        defs = wire.get("$defs") or {}
+        endpoints = wire.get("endpoints") or {}
+
+        default_limits = protocol.get("default_limits") or {}
+        limit_props = (defs.get("limits") or {}).get("properties") or {}
+        for key in default_limits:
+            if key not in limit_props:
+                failures.append(
+                    f"protocol.json: $defs/limits does not expose default_limits key {key!r}"
+                )
+
+        dprops = (endpoints.get("discovery_response") or {}).get("properties") or {}
+        for key in ("security_advisories", "signed_bundle"):
+            if key not in dprops:
+                failures.append(f"protocol.json: discovery_response is missing {key!r}")
+        for def_name in ("security_advisory", "signed_bundle"):
+            if def_name not in defs:
+                failures.append(f"protocol.json: wire_schemas.$defs is missing {def_name!r}")
+        sb_props = (defs.get("signed_bundle") or {}).get("properties") or {}
+        for key in ("url", "sha256", "sig_url", "key_id"):
+            if key not in sb_props:
+                failures.append(f"protocol.json: signed_bundle is missing {key!r}")
+
+        pattern = (defs.get("prefixed_name") or {}).get("pattern")
+        if isinstance(pattern, str):
+            try:
+                rx = re.compile(pattern)
+            except re.error as exc:
+                failures.append(f"protocol.json: prefixed_name pattern does not compile: {exc}")
+            else:
+                if not rx.match("x.dev.google.action"):
+                    failures.append(
+                        "protocol.json: prefixed_name must accept a 4-segment x. name (x.dev.google.action)"
+                    )
+                if rx.match("x.foo.bar"):
+                    failures.append(
+                        "protocol.json: prefixed_name must reject a 3-segment x. name (x.foo.bar)"
+                    )
+
+    if errors is not None:
+        entries = errors.get("errors") or []
+        by_code = {e.get("code"): e for e in entries if isinstance(e, dict)}
+        required = {
+            "AUT207": ("NODE_STOPPED", "both"),
+            "JOB502": ("OPERATION_HASH_MISMATCH", "both"),
+            "OPS715": ("OS_ACCESS_DENIED", "result"),
+            "OPS716": ("TARGET_NOT_FOUND", "result"),
+            "OPS717": ("COMMAND_LAUNCH_FAILED", "result"),
+            "OPS718": ("UNSUPPORTED_PARAMETER", "result"),
+            "OPS719": ("ENCODE_TOO_LARGE", "result"),
+            "DAT606": ("IO_ERROR", "result"),
+        }
+        for code, (name, scope) in required.items():
+            entry = by_code.get(code)
+            if entry is None:
+                failures.append(f"errors.json: required Wave 1 code {code} is missing")
+                continue
+            if entry.get("name") != name:
+                failures.append(
+                    f"errors.json: {code} name must be {name!r} (got {entry.get('name')!r})"
+                )
+            if entry.get("scope") != scope:
+                failures.append(
+                    f"errors.json: {code} scope must be {scope!r} (got {entry.get('scope')!r})"
+                )
+        for code, entry in by_code.items():
+            blob = f"{entry.get('description_en', '')} {entry.get('description_ja', '')}"
+            if "existing-ok" in blob:
+                failures.append(
+                    f"errors.json: {code} description must not reference the non-existent existing-ok parameter"
+                )
+        if "DAT606" in by_code and by_code["DAT606"].get("retryable") is not True:
+            failures.append("errors.json: DAT606 IO_ERROR must be retryable")
+        d605 = by_code.get("DAT605") or {}
+        if "CAS" in f"{d605.get('description_en', '')} {d605.get('description_ja', '')}":
+            failures.append("errors.json: DAT605 must not refer to an undefined CAS/storage model")
 
 
 def validate_markdown_links(failures: list[str]) -> int:
@@ -386,6 +547,8 @@ def main() -> int:
     validate_schemas(protocol, operations, failures)
     validate_errors(errors, failures)
     validate_names(operations, failures)
+    validate_spec_catalog(errors, failures)
+    validate_wave1_invariants(protocol, operations, errors, failures)
     link_count = validate_markdown_links(failures)
 
     if failures:

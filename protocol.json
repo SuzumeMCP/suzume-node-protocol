@@ -178,7 +178,7 @@
         "type": "string",
         "maxLength": 128,
         "pattern": "^(?:std|dev)\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+$|^x\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+){2,}$",
-        "description": "3-prefix identifier (std.*, dev.*, or x.<reverse-domain>.<name> with >=3 dot-separated segments)."
+        "description": "3-prefix identifier (std.*, dev.*, or x.<reverse-domain>.<action> with >=4 dot-separated segments, e.g. x.dev.google.action)."
       },
       "limits": {
         "type": "object",
@@ -198,6 +198,35 @@
           "frame_max_bytes": {
             "type": "integer",
             "minimum": 1
+          },
+          "pre_signature_body_max_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pending_pairing_max": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "heartbeat_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "poll_wait_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "offline_stop_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "live_rate_limit_per_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "storage_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Optional total content storage quota enforced by the Server for PUT /content (DAT605)."
           }
         },
         "required": [
@@ -205,7 +234,8 @@
           "content_max_bytes",
           "chunk_max_bytes",
           "frame_max_bytes"
-        ]
+        ],
+        "description": "Discovery limits. The four required keys are always present; a Server SHOULD also include the remaining default_limits keys and MAY include storage_max_bytes (DAT605 storage quota)."
       },
       "actor": {
         "type": "object",
@@ -284,6 +314,11 @@
               "type": "string",
               "pattern": "^[0-9]+\\.[0-9]+$"
             }
+          },
+          "storage_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Present on DAT605 when the receiving side's storage quota is known."
           }
         },
         "required": [
@@ -602,7 +637,8 @@
               ]
             }
           }
-        ]
+        ],
+        "description": "E2EE capability and policy of one peer (Node or Server). The policy combination matrix is symmetric (§5). When supported is false, policy MUST be off; when supported is true, policy may be off, prefer, or require."
       },
       "disabled_entry": {
         "type": "object",
@@ -750,12 +786,107 @@
           "type",
           "timestamp"
         ]
+      },
+      "security_advisory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^SNP-SA-[0-9]{4}-[0-9]{3}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "low",
+              "moderate",
+              "high",
+              "critical"
+            ]
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "affected_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fixed_in": {
+            "type": "string",
+            "description": "Spec release that carries the fix/disable (v<major>.<minor>.<patch>)."
+          },
+          "disabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/disabled_entry"
+            }
+          },
+          "summary_en": {
+            "type": "string"
+          },
+          "summary_ja": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "severity",
+          "published_at",
+          "affected_versions",
+          "fixed_in",
+          "disabled",
+          "url"
+        ]
+      },
+      "signed_bundle": {
+        "type": "object",
+        "description": "Reference to the official signed protocol bundle (the release protocol.json asset signed with the protocol release Ed25519 key). Discovery security fields MUST be confirmed against it (§3, §13).",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HTTPS URL of the signed bundle bytes (the release protocol.json asset)."
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256_ref"
+          },
+          "sig_url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HTTPS URL of the detached Ed25519 signature (release asset *.sig: the 64-byte signature over the exact bundle bytes)."
+          },
+          "key_id": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "sha256:<lowercase hex> of SHA-256 over the exact PEM bytes of keys/Suzume-Node-Protocol.pub.pem (same value as PUBLIC_KEY_SHA256.txt)."
+          },
+          "public_key_url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HTTPS URL of the PEM release public key at the same release tag."
+          }
+        },
+        "required": [
+          "url",
+          "sha256",
+          "sig_url",
+          "key_id"
+        ]
       }
     },
     "endpoints": {
       "discovery_response": {
         "type": "object",
-        "description": "GET /.well-known/suzume-node (200 OK, unsigned)",
+        "description": "GET /.well-known/suzume-node (200 OK). The HTTP response itself is unsigned; security-relevant fields MUST be confirmed against the signed bundle referenced by signed_bundle (§3).",
         "properties": {
           "protocol_versions": {
             "type": "array",
@@ -807,6 +938,16 @@
             "items": {
               "$ref": "#/$defs/disabled_entry"
             }
+          },
+          "security_advisories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/security_advisory"
+            },
+            "description": "Public security advisories (SNP-SA-YYYY-NNN) applicable to this Server's disabled entries and offered protocol versions; MUST match the verified signed bundle."
+          },
+          "signed_bundle": {
+            "$ref": "#/$defs/signed_bundle"
           },
           "limits": {
             "$ref": "#/$defs/limits"
