@@ -664,7 +664,7 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
   - **E2EE モード**: Server は**必ず `200 OK`**（`206` 禁止）、`Content-Length` は暗号文長（平文長 + 81B）、応答ヘッダーは `Node-Range`＋`Node-E2EE`。HTTP `Range`/`Content-Range` は不使用。
 - **保存容量クォータ（`DAT605`）**: Server は保存するコンテンツの総量に上限を設けてもよく（MAY）、その上限を discovery（§3）の `limits.storage_max_bytes` で広告します。`PUT /content` がこの上限超過で受け入れられない場合、Server は `507 DAT605` を返し、上限が既知ならエラーオブジェクトに `storage_max_bytes` を含めます。Server は空きを作るために既存のコンテンツを自動削除してはなりません（MUST NOT）。本プロトコルは content-addressed（CAS）ストアやファイルのバージョニングモデルを定義しません: コンテンツは受信側が選ぶ期間、ジョブ／content 参照ごとに保持されます。
 - **`Content-Digest`** は常に実ワイヤー本文（E2EE 時は暗号文）をハッシュする。
-- **`PUT /content` 再開・再試行のべき等性**は暗号文 `Content-Digest` ではなく **平文 `Node-Range`＋最終ファイル全体 `sha256`**（`args.content.sha256` で宣言し、ファイルを使用可能にする前に検証）で判定する — 新しい HPKE 暗号化では試行ごとに暗号文とダイジェストが変わるため —（全体不一致は **`422 DAT601`**）。同じジョブのコンテンツ対象へ同じ平文範囲を再送した場合は、バイトを重複・破損させずべき等に受理しなければなりません（MUST）（部分は `202`、最終は `204`）。
+- **`PUT /content` 再開・再試行のべき等性**は暗号文 `Content-Digest` ではなく **平文 `Node-Range`＋最終 `sha256`**（`args.content.sha256` で宣言し、ファイルを使用可能にする前に検証）で判定する — 新しい HPKE 暗号化では試行ごとに暗号文とダイジェストが変わるため —。`args.content.size`/`args.content.sha256` は実際に転送するバイト列を表します: ファイル全体の転送（例: `std.fs.write`、または `offset`/`length`/`max_bytes` を指定しない `std.fs.read`）ではファイル全体、スライス読み（`offset`/`length`/`max_bytes` を指定した `std.fs.read`）では `args.content.sha256` は転送するスライスの SHA-256 で、ファイル全体の `size`/`sha256` はジョブ結果で報告されます（§14）。同じジョブのコンテンツ対象へ同じ平文範囲を再送した場合は、バイトを重複・破損させずべき等に受理しなければなりません（MUST）（部分は `202`、最終は `204`）。`args.content.sha256` との不一致は **`422 DAT601`** を返します。
 - `Node-Range` は RFC 9421 署名および HPKE AAD の対象（§4, §5）。
 
 ### POST /node/v0/jobs/{id}/live
@@ -800,7 +800,7 @@ approval には `{"state": "resolved", "option_id": "ok"}`、`type: "input"` に
 | `OPS706` | `SECURE_DESKTOP` | 403 | `result` | `false` | OSの保護されたデスクトップ表示中はキャプチャや入力を行えません。 |
 | `OPS707` | `ELEVATION_FAILED` | 403 | `result` | `false` | 通常権限で失敗した際に、Nodeは勝手に管理者昇格してはいけません。 |
 | `OPS708` | `COMMAND_FAILED` | 200 | `result` | `false` | ジョブの result.error に output.exit_code と併せて記録されます。 POST /node/v{major}/jobs/{id}/result では result.error に OPS708、result.output に exit_code を入れて state="failed" で報告します。 |
-| `OPS709` | `UNSUPPORTED_OPERATION` | 501 | `both` | `false` | manifest に含まれない操作、OS・ハードウェア非対応の操作、または disabled[] で無効化された操作時に返されます。 actor.overlay:true が features["std.input.overlay"]=true を宣言していない Node（オーバーレイ非対応環境）に送られた場合や、Node のプラットフォームで未対応の system_action でも返されます。 |
+| `OPS709` | `UNSUPPORTED_OPERATION` | 501 | `both` | `false` | manifest に含まれない操作、または OS・ハードウェア非対応の操作時に返されます。 actor.overlay:true が features["std.input.overlay"]=true を宣言していない Node（オーバーレイ非対応環境）に送られた場合や、Node のプラットフォームで未対応の system_action でも返されます。 |
 | `SYS801` | `RATE_LIMITED` | 429 | `both` | `true` | Retry-After 秒以上待ってから再試行してください。ペアリング系エンドポイント（POST /pair・reveal・GET /pair/{id}）のレート制限、および承認待ちペアリングキュー満杯（pending_pairing_max）時に使われます。キュー満杯による拒否は IP 単位のいたずら判定には数えません。存在する場合は応答署名で保護されます。 POST /jobs/{id}/live でライブフレームのレートが live_rate_limit_per_sec を超えたときにも返されます。Node は Retry-After を守って待機中のフレームを破棄するか、stopped_reason error と result.error SYS801 でストリームを終了します。Retry-After は応答署名の対象です。 |
 | `SYS802` | `QUOTA_EXCEEDED` | 429 | `result` | `false` | AI推論の課金・APIクレジット・ハードウェア制限など、Node固有クォータ超過時の汎用エラーです。Node 側のクォータ・予算を使い切った場合に result.error で報告されます。 |
 | `SYS803` | `INTERNAL_ERROR` | 500 | `both` | `true` | ジッター付きの指数バックオフ（最大60秒）で再試行してください。 |
@@ -816,7 +816,7 @@ approval には `{"state": "resolved", "option_id": "ok"}`、`type: "input"` に
 | `OPS715` | `OS_ACCESS_DENIED` | 403 | `result` | `false` | OS が対象へのアクセスを拒否した場合（ACL・権限不足、共有違反、読み取り専用ファイル、使用中のファイル）、または access が "ro" のマウントへ書き込み系 std.fs.* 操作を行った場合に返されます。 |
 | `OPS716` | `TARGET_NOT_FOUND` | 404 | `result` | `false` | 対象が存在しない場合に返されます: std.fs.stat/read/move/delete のファイル・ディレクトリ、parents=false の std.fs.mkdir で親ディレクトリが無い場合、不明な window_id、不明な monitor:n、不明な element_id。job_id や pairing_id などのプロトコル識別子が不明な場合は TRN106 です。 |
 | `OPS717` | `COMMAND_LAUNCH_FAILED` | 500 | `result` | `false` | std.shell.exec がプロセスを起動できない場合（実行ファイルやシェルが見つからない、spawn 失敗、cwd が存在しない・ディレクトリでない）に返されます。起動後に非ゼロ終了した OPS708 とは区別します。 |
-| `OPS718` | `UNSUPPORTED_PARAMETER` | 400 | `result` | `false` | スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format="webp"、pinch アクション、system_action="lock_screen"、Linux での capture_mode="wgc"、supports_if_match=false のマウントでの if_mode="if_match"、マウントの allowed_mime 外の mime_type、ディレクトリへの std.fs.read、不正または期限切れの std.fs.list cursor、マウント／ボリュームをまたぐ std.fs.move）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。 未対応の capture_mode 値、未対応の明示的スクリーンショット形式（例: WebP エンコーダの無い format="webp"）、close 以外の std.desktop.window アクションでの force:true でも返されます。 |
+| `OPS718` | `UNSUPPORTED_PARAMETER` | 400 | `result` | `false` | スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format="webp"、pinch アクション、Linux での capture_mode="wgc"、supports_if_match=false のマウントでの if_mode="if_match"、マウントの allowed_mime 外の mime_type、ディレクトリへの std.fs.read、不正または期限切れの std.fs.list cursor、マウント／ボリュームをまたぐ std.fs.move）。操作自体が無い・OS 非対応の OPS709 とは区別します。 未対応の capture_mode 値、未対応の明示的スクリーンショット形式（例: WebP エンコーダの無い format="webp"）でも返されます。 |
 | `OPS719` | `ENCODE_TOO_LARGE` | 413 | `result` | `false` | エンコード後の出力が要求された max_bytes の予算に収まらない場合（例: スクリーンショットやファイルのエンコード後サイズが max_bytes を超える）、またはマウントの max_file_bytes を超える場合（それを超える std.fs.write、より大きいファイルの std.fs.read）に返されます。解像度・画素数の上限である OPS713 とは区別します。 |
 | `DAT606` | `IO_ERROR` | 500 | `result` | `true` | 転送中・書き込み中に下位の I/O が失敗した場合（ディスク満杯、broken pipe、読み書きエラー）に返されます。冪等な操作では再試行可能です。 |
 
@@ -827,14 +827,14 @@ approval には `{"state": "resolved", "option_id": "ok"}`、`type: "input"` に
 | OS がアクセス拒否: ACL／権限、共有違反、読み取り専用・使用中ファイル | `OPS715` `OS_ACCESS_DENIED` | `result` | 不可 |
 | 対象が存在しない: ファイル／ディレクトリ、不明な `window_id`、不明な `monitor:n`、不明な `element_id` | `OPS716` `TARGET_NOT_FOUND` | `result` | 不可 |
 | プロセス起動失敗: 実行ファイル／シェル不在、spawn 失敗（`std.shell.exec`） | `OPS717` `COMMAND_LAUNCH_FAILED` | `result` | 不可 |
-| 値はスキーマ上有効だがこの Node／OS では未対応（`format: "webp"`、`pinch`、`system_action: "lock_screen"`、Linux での `capture_mode: "wgc"`） | `OPS718` `UNSUPPORTED_PARAMETER` | `result` | 不可 |
+| 値はスキーマ上有効だがこの Node／OS では未対応（`format: "webp"`、`pinch`、Linux での `capture_mode: "wgc"`） | `OPS718` `UNSUPPORTED_PARAMETER` | `result` | 不可 |
 | エンコード後出力が `max_bytes` を超過（解像度ではなくサイズ） | `OPS719` `ENCODE_TOO_LARGE` | `result` | 不可 |
 | 一般的 I/O 失敗: ディスク満杯、broken pipe、転送中の読み書きエラー | `DAT606` `IO_ERROR` | `result` | 可 |
 | コマンドが起動して非ゼロ終了（`std.shell.exec`） | `OPS708` `COMMAND_FAILED` | `result` | 不可 |
 | スクリーンショットの解像度・画素数が上限超過（16384x16384／64M px） | `OPS713` `IMAGE_LIMIT_EXCEEDED` | `result` | 不可 |
 | 対象が既に存在（`std.fs.write` の `create_only`、`parents: false` の `std.fs.mkdir`） | `OPS714` `ALREADY_EXISTS` | `result` | 不可 |
 | 不明なプロトコル識別子（`job_id`, `pairing_id`, `request_id`, `target_id`）またはエンドポイントパス | `TRN106` `NOT_FOUND` | `both` | 不可 |
-| 操作が manifest に無い・OS 非対応・無効化 | `OPS709` `UNSUPPORTED_OPERATION` | `both` | 不可 |
+| 操作が manifest に無い・OS 非対応 | `OPS709` `UNSUPPORTED_OPERATION` | `both` | 不可 |
 | コンテンツのアップロード拒否: 受け入れ先の保存容量上限超過 | `DAT605` `INSUFFICIENT_STORAGE` | `http` | 不可 |
 
 `OPS709` は操作レベルの条件（操作自体が提供されていない場合の HTTP `501`）、`OPS718` は対応済み操作の中でのパラメータ値レベルの条件（HTTP `400` 相当）です。`TRN106` はプロトコル識別子、`OPS716` は操作が到達する OS レベルの対象を対象にします。`OPS708` と `OPS717` は別物で、起動して非ゼロ終了したプロセスと、起動できなかったプロセスです。
