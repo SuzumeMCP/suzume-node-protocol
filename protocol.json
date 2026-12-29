@@ -255,7 +255,9 @@
             ]
           },
           "overlay": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the actor requires a visible input indicator. Defaults to false. A Server MUST NOT send overlay: true unless the Node declared features[\"std.input.overlay\"] = true (manifest features{}, heartbeat, or std.node.info). When overlay is true and the indicator cannot be shown, the Node fails closed for both std.input.send and std.input.send_screen: OPS706 on a locked/secure desktop, OPS709 when the Node lacks overlay capability (feature absent/false, headless or KVM without overlay)."
           }
         },
         "required": [
@@ -993,7 +995,7 @@
         "additionalProperties": {
           "type": "boolean"
         },
-        "description": "Boolean capability/feature map. Keys follow the 3-prefix naming rule (std.*, dev.*, x.*; e.g. std.input.overlay). Standard flag: std.input.overlay = the Node can visibly display the actor.overlay indicator; when it is false or absent, std.input.send with actor.overlay=true fails closed (OPS709)."
+        "description": "Boolean capability/feature map. Keys follow the 3-prefix naming rule (std.*, dev.*, x.*; e.g. std.input.overlay). The Node declares the same map in manifest features{} (§7), heartbeat features (§6) and std.node.info features. Standard flag: std.input.overlay = the Node can visibly display the actor.overlay indicator; when it is false or absent the Server MUST NOT send actor.overlay: true, and a Node that receives actor.overlay: true anyway fails closed with OPS709 (or OPS706 on a locked/secure desktop) for both std.input.send and std.input.send_screen."
       },
       "node_limits": {
         "type": "object",
@@ -1401,7 +1403,7 @@
           },
           "features": {
             "$ref": "#/$defs/feature_flags",
-            "description": "Optional Node capability flags (e.g. std.input.overlay)."
+            "description": "Optional Node capability flags (e.g. std.input.overlay). See feature_flags."
           },
           "limits": {
             "$ref": "#/$defs/node_limits",
@@ -1515,7 +1517,7 @@
           },
           "features": {
             "$ref": "#/$defs/feature_flags",
-            "description": "Optional Node capability flags (e.g. std.input.overlay for overlay readiness)."
+            "description": "Optional Node capability flags (e.g. std.input.overlay for overlay readiness). See feature_flags."
           },
           "limits": {
             "$ref": "#/$defs/node_limits",
@@ -1846,11 +1848,12 @@
       },
       "live_frame_meta": {
         "type": "object",
-        "description": "Decoded JSON payload of Node-Frame-Meta (plaintext header or E2EE length-prefixed meta).",
+        "description": "Decoded JSON payload of Node-Frame-Meta (plaintext header or E2EE length-prefixed meta). In plaintext mode the header value is unpadded base64url UTF-8 JSON capped at 16 KiB (16384 bytes; the Node truncates window_title/app on a UTF-8 boundary to fit). In E2EE mode the meta JSON preceded by the 4-byte big-endian length is capped at 16 KiB. Required per frame: capture_id, width, height, actual_capture_mode; rect and coord_space describe the geometry used by std.input.send / std.input.send_screen.",
         "properties": {
           "capture_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Capture identifier for this stream; required in every frame's meta (only the terminal live result omits capture_id)."
           },
           "width": {
             "type": "integer",
@@ -1863,13 +1866,16 @@
             "maximum": 16384
           },
           "rect": {
-            "$ref": "#/$defs/rect"
+            "$ref": "#/$defs/rect",
+            "description": "Captured area in coord_space (same semantics as the single-capture std.desktop.screenshot rect)."
           },
           "window_title": {
-            "type": "string"
+            "type": "string",
+            "description": "Window title (optional). The Node truncates it on a UTF-8 boundary so the encoded meta fits 16 KiB."
           },
           "app": {
-            "type": "string"
+            "type": "string",
+            "description": "Application name (optional). Truncated if needed to fit the 16 KiB meta limit."
           },
           "mime_type": {
             "type": "string",
@@ -1878,13 +1884,35 @@
               "image/png",
               "image/webp"
             ],
-            "description": "Image media type. REQUIRED in E2EE mode where Content-Type is application/suzume-node-e2ee."
+            "description": "Image media type (image/jpeg | image/png | image/webp). REQUIRED in E2EE mode where Content-Type is application/suzume-node-e2ee. In plaintext mode the HTTP Content-Type carries the media type and this field is optional (informational)."
+          },
+          "actual_capture_mode": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+$",
+            "description": "Backend actually used for the live frames: a known value (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer) or an implementation-defined name matching ^[a-z0-9_.-]+$. Required in every live frame meta (the same value in every frame of a job)."
+          },
+          "capture_fallback_reason": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+$",
+            "description": "Present when the live stream fell back from the requested capture_mode; same recommended vocabulary as the single-capture result (wgc_unsupported, wgc_denied, wgc_timeout, wgc_capture_failed, wgc_backoff, backend_unsupported, backend_denied, backend_timeout, backend_failed, auto_no_backend, policy_disabled). Other lowercase names matching ^[a-z0-9_.-]+$ are allowed."
+          },
+          "coord_space": {
+            "type": "string",
+            "enum": [
+              "physical_virtual_desktop",
+              "logical_points",
+              "dp",
+              "framebuffer"
+            ],
+            "default": "physical_virtual_desktop",
+            "description": "Coordinate space of rect and of pixel coordinates passed to std.input.send / std.input.send_screen (same values as std.desktop.screenshot coord_space)."
           }
         },
         "required": [
           "capture_id",
           "width",
-          "height"
+          "height",
+          "actual_capture_mode"
         ]
       },
       "approval_create_request": {
