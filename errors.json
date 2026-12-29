@@ -47,7 +47,7 @@
       "code": "TRN101",
       "name": "INVALID_REQUEST",
       "http_status": 400,
-      "scope": "http",
+      "scope": "both",
       "retryable": false,
       "deprecated": false,
       "description_en": "Returned when JSON cannot be parsed, a required protocol field is missing, or a header violates syntax. Unknown JSON fields MUST be ignored rather than triggering this error.",
@@ -67,7 +67,7 @@
       "code": "TRN103",
       "name": "PAYLOAD_TOO_LARGE",
       "http_status": 413,
-      "scope": "http",
+      "scope": "both",
       "retryable": false,
       "deprecated": false,
       "description_en": "Applies to pre-signature pairing bodies (4 KiB), JSON bodies (json_max_bytes, default 1 MiB), plaintext chunks (chunk_max_bytes, default 8 MiB), live frames (frame_max_bytes, default 8 MiB), or oversized job results.",
@@ -81,7 +81,7 @@
       "retryable": false,
       "deprecated": false,
       "description_en": "Returned when an endpoint receives an unexpected media type (e.g., non-image type on /live, or missing application/suzume-node-e2ee when E2EE is active).",
-      "description_ja": "エンドポイントが想定外のメディア型を受信した場合（例：/live に画像以外、E2EE中に暗号化形式以外など）に返されます。"
+      "description_ja": "エンドポイントが想定外のメディア型を受信した場合（例：/live に画像以外、E2EE中に application/suzume-node-e2ee 以外など）に返されます。"
     },
     {
       "code": "TRN105",
@@ -97,7 +97,7 @@
       "code": "TRN106",
       "name": "NOT_FOUND",
       "http_status": 404,
-      "scope": "http",
+      "scope": "both",
       "retryable": false,
       "deprecated": false,
       "description_en": "Returned for unknown pairing_id, job_id, request_id, target_id, or endpoint path.",
@@ -107,7 +107,7 @@
       "code": "TRN107",
       "name": "CONFLICT",
       "http_status": 409,
-      "scope": "http",
+      "scope": "both",
       "retryable": false,
       "deprecated": false,
       "description_en": "Returned on mismatched duplicate submissions (e.g., different result payload for same job_id, duplicate node_key bound to another node_id, or conflicting request_key payload).",
@@ -157,7 +157,7 @@
       "code": "AUT205",
       "name": "FORBIDDEN",
       "http_status": 403,
-      "scope": "http",
+      "scope": "both",
       "retryable": false,
       "deprecated": false,
       "description_en": "Also returned when pairing is closed, an unapproved operation is invoked, or an operation is disabled by the disabled[] security kill-switch (default-deny).",
@@ -190,8 +190,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned on production endpoints when policy requires E2EE and the request was sent in plaintext, or when the selected E2EE suite is disabled by disabled[]. The Node should re-run PUT /node/v0/e2ee.",
-      "description_ja": "本番エンドポイントに平文でアクセスした場合、または選択した E2EE スイートが disabled[] で無効化されている場合に返されます。Node は PUT /node/v0/e2ee を再実行して状態を確認してください。"
+      "description_en": "Returned on production endpoints when policy requires E2EE and the request was sent in plaintext, or when the selected E2EE suite is disabled by disabled[]. The Node should re-run PUT /node/v{major}/e2ee.",
+      "description_ja": "本番エンドポイントに平文でアクセスした場合、または選択した E2EE スイートが disabled[] で無効化されている場合に返されます。Node は PUT /node/v{major}/e2ee を再実行して状態を確認してください。"
     },
     {
       "code": "CRP302",
@@ -220,8 +220,8 @@
       "scope": "http",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Triggered during key rotation when a peer uses a stale kid outside the grace period. Re-run PUT /node/v0/e2ee and retry.",
-      "description_ja": "鍵交換中に古い kid で暗号化され、猶予期間外だった場合に返されます。PUT /node/v0/e2ee をやり直して再試行してください。"
+      "description_en": "Triggered during key rotation when a peer uses a stale kid outside the grace period. Re-run PUT /node/v{major}/e2ee and retry.",
+      "description_ja": "鍵交換中に古い kid で暗号化され、猶予期間外だった場合に返されます。PUT /node/v{major}/e2ee をやり直して再試行してください。"
     },
     {
       "code": "ENC401",
@@ -277,7 +277,7 @@
       "code": "DAT601",
       "name": "DIGEST_MISMATCH",
       "http_status": 422,
-      "scope": "http",
+      "scope": "both",
       "retryable": true,
       "deprecated": false,
       "description_en": "Discard the unverified file and restart the transfer from byte offset 0.",
@@ -297,7 +297,7 @@
       "code": "DAT603",
       "name": "PRECONDITION_FAILED",
       "http_status": 412,
-      "scope": "http",
+      "scope": "both",
       "retryable": false,
       "deprecated": false,
       "description_en": "Returned when std.fs.write specifies if_match and the existing file's SHA-256 differs.",
@@ -310,8 +310,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Node MUST stop sending frames to POST /node/v0/jobs/{id}/live upon receiving 410.",
-      "description_ja": "410 を受け取ったら、Node は POST /node/v0/jobs/{id}/live への送信を停止しなければなりません。"
+      "description_en": "Node MUST stop sending frames to POST /node/v{major}/jobs/{id}/live upon receiving 410.",
+      "description_ja": "410 を受け取ったら、Node は POST /node/v{major}/jobs/{id}/live への送信を停止しなければなりません。"
     },
     {
       "code": "DAT605",
@@ -400,8 +400,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Reported in job result.error alongside output.exit_code.",
-      "description_ja": "ジョブの result.error に output.exit_code と併せて記録されます。"
+      "description_en": "Reported in job result.error alongside output.exit_code. In POST /node/v{major}/jobs/{id}/result, report state=\"failed\" with OPS708 in result.error and exit_code in result.output.",
+      "description_ja": "ジョブの result.error に output.exit_code と併せて記録されます。 POST /node/v{major}/jobs/{id}/result では result.error に OPS708、result.output に exit_code を入れて state=\"failed\" で報告します。"
     },
     {
       "code": "OPS709",
@@ -417,7 +417,7 @@
       "code": "SYS801",
       "name": "RATE_LIMITED",
       "http_status": 429,
-      "scope": "http",
+      "scope": "both",
       "retryable": true,
       "deprecated": false,
       "description_en": "Wait at least Retry-After seconds before retrying. Retry-After is covered by the response signature when present.",
@@ -452,6 +452,76 @@
       "deprecated": false,
       "description_en": "Returned when the server or a bridged sub-device (target) is offline or restarting.",
       "description_ja": "Server、またはブリッジ配下の子機器（target）がオフライン・再起動中の場合に返されます。"
+    },
+    {
+      "code": "JOB504",
+      "name": "JOB_TIMEOUT",
+      "http_status": 408,
+      "scope": "result",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Job execution exceeded timeout_sec on the Node; the Node MUST terminate child processes and release held locks/inputs.",
+      "description_ja": "Node 上のジョブ実行が timeout_sec を超過しました。Node は子プロセス群を終了し、保持しているロック・入力状態を解放しなければなりません。"
+    },
+    {
+      "code": "JOB505",
+      "name": "JOB_CANCELLED",
+      "http_status": 409,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Job execution was cancelled by Server or user request.",
+      "description_ja": "Server またはユーザーの要求によりジョブ実行がキャンセルされました。"
+    },
+    {
+      "code": "OPS710",
+      "name": "DIR_NOT_EMPTY",
+      "http_status": 409,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "std.fs.delete refused because the target directory is not empty (non-recursive delete only).",
+      "description_ja": "対象ディレクトリが空ではないため std.fs.delete が拒否されました（再帰削除は行いません）。"
+    },
+    {
+      "code": "OPS711",
+      "name": "ROOT_DELETE_FORBIDDEN",
+      "http_status": 403,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "std.fs.delete refused because the target is a drive root, mount root, UNC share root, or volume root.",
+      "description_ja": "対象がドライブルート・マウントルート・UNC 共有ルート・ボリュームルートのため std.fs.delete が拒否されました。"
+    },
+    {
+      "code": "OPS712",
+      "name": "ELEMENT_AMBIGUOUS",
+      "http_status": 409,
+      "scope": "result",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "The specified element_id matched multiple UI elements or the matched element is disabled.",
+      "description_ja": "指定された element_id が複数の UI 要素に一致したか、一致した要素が無効（disabled）です。"
+    },
+    {
+      "code": "OPS713",
+      "name": "IMAGE_LIMIT_EXCEEDED",
+      "http_status": 413,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Screenshot dimensions or total pixel count exceeded the limit (16384x16384 and 64M pixels).",
+      "description_ja": "スクリーンショットの解像度または総画素数が上限（16384x16384 かつ 64M 画素）を超過しました。"
+    },
+    {
+      "code": "OPS714",
+      "name": "ALREADY_EXISTS",
+      "http_status": 409,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Target already exists (e.g., std.fs.write with if_mode=\"create_only\" or std.fs.mkdir without existing-ok).",
+      "description_ja": "対象が既に存在します（例: if_mode=\"create_only\" の std.fs.write や std.fs.mkdir）。"
     }
   ]
 }

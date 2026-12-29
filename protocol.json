@@ -107,7 +107,7 @@
       "disabled": {
         "type": "array",
         "items": {
-          "type": "object"
+          "$ref": "#/disabled_entry_schema"
         }
       },
       "summary_en": {
@@ -131,5 +131,1526 @@
       "url"
     ]
   },
-  "distribution_signature_note": "Releases of this bundle are signed with Ed25519 and published with SHA256SUMS.txt (plus a detached Ed25519 signature over the release files) so implementations can verify updates during auto-sync. Auto-sync MUST only follow non-breaking minor/patch releases within the same protocol major (including disabled[] kill-switch updates) and MUST NEVER auto-jump to a new major."
+  "distribution_signature_note": "Releases of this bundle are signed with Ed25519 and published with SHA256SUMS.txt (plus a detached Ed25519 signature over the release files) so implementations can verify updates during auto-sync. Auto-sync MUST only follow non-breaking minor/patch releases within the same protocol major (including disabled[] kill-switch updates) and MUST NEVER auto-jump to a new major.",
+  "wire_schemas": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Standalone Draft 2020-12 JSON Schemas for Suzume Node Protocol v0.1 HTTP endpoint payloads and wire envelopes. All $refs are relative to this wire_schemas object (#/$defs/...). Consumers MUST ignore unknown JSON fields.",
+    "$defs": {
+      "sha256_ref": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      },
+      "rfc3339_utc": {
+        "type": "string",
+        "format": "date-time",
+        "description": "RFC 3339 timestamp in UTC.",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$"
+      },
+      "b64url_unpadded": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "description": "RFC 4648 §5 unpadded base64url string."
+      },
+      "jwk_p256": {
+        "type": "object",
+        "properties": {
+          "kty": {
+            "const": "EC"
+          },
+          "crv": {
+            "const": "P-256"
+          },
+          "x": {
+            "$ref": "#/$defs/b64url_unpadded"
+          },
+          "y": {
+            "$ref": "#/$defs/b64url_unpadded"
+          }
+        },
+        "required": [
+          "kty",
+          "crv",
+          "x",
+          "y"
+        ]
+      },
+      "prefixed_name": {
+        "type": "string",
+        "maxLength": 128,
+        "pattern": "^(?:std|dev)\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+$|^x\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+){2,}$",
+        "description": "3-prefix identifier (std.*, dev.*, or x.<reverse-domain>.<name> with >=3 dot-separated segments)."
+      },
+      "limits": {
+        "type": "object",
+        "properties": {
+          "json_max_bytes": {
+            "type": "integer",
+            "minimum": 1024
+          },
+          "content_max_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "chunk_max_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "frame_max_bytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "json_max_bytes",
+          "content_max_bytes",
+          "chunk_max_bytes",
+          "frame_max_bytes"
+        ]
+      },
+      "actor": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "human",
+              "ai",
+              "automation",
+              "system"
+            ]
+          },
+          "overlay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "kind"
+        ]
+      },
+      "error_object": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}[0-9]{3}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]+$"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "field": {
+                "type": "string"
+              }
+            }
+          },
+          "server_time": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$"
+          },
+          "last_seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "supported_versions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+$"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "retryable"
+        ]
+      },
+      "error_envelope": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/$defs/error_object"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "result_usage": {
+        "type": "object",
+        "description": "Optional open consumption object. Reserved core keys: unit, input, output. Additional keys MUST follow the 3-prefix rule.",
+        "properties": {
+          "unit": {
+            "type": "string",
+            "minLength": 1
+          },
+          "input": {
+            "type": "number",
+            "minimum": 0
+          },
+          "output": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      },
+      "rect": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ]
+      },
+      "manifest_target": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "mounts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "manifest_mount": {
+        "type": "object",
+        "properties": {
+          "mount": {
+            "type": "string",
+            "pattern": "^/(?:[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*)?$",
+            "description": "POSIX virtual mount point (\"/\" allowed for root mount)."
+          },
+          "path_style": {
+            "type": "string",
+            "enum": [
+              "windows",
+              "posix",
+              "virtual_root"
+            ]
+          },
+          "case_sensitive": {
+            "type": "boolean"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "ro",
+              "rw",
+              "append"
+            ]
+          },
+          "allowed_mime": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "backend": {
+            "type": "string",
+            "minLength": 1
+          },
+          "max_file_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "supports_if_match": {
+            "type": "boolean"
+          },
+          "supports_symlinks": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mount",
+          "path_style",
+          "case_sensitive",
+          "access"
+        ]
+      },
+      "manifest_operation": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/prefixed_name"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "input_schema": {
+            "type": "object"
+          },
+          "output_schema": {
+            "type": "object"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write",
+              "destructive"
+            ]
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "arg": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "arg",
+                "type"
+              ]
+            }
+          },
+          "exclusive": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "idempotent": {
+            "type": "boolean"
+          },
+          "cancellable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "input_schema",
+          "output_schema",
+          "risk",
+          "idempotent",
+          "cancellable"
+        ]
+      },
+      "manifest_doc": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "text"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "hash": {
+            "$ref": "#/$defs/sha256_ref"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "format",
+          "content",
+          "hash"
+        ]
+      },
+      "e2ee_peer_state": {
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "policy": {
+            "type": "string",
+            "enum": [
+              "off",
+              "prefer",
+              "require"
+            ]
+          },
+          "e2ee_key": {
+            "$ref": "#/$defs/jwk_p256"
+          }
+        },
+        "required": [
+          "supported",
+          "policy"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "supported": {
+                  "const": false
+                }
+              },
+              "required": [
+                "supported"
+              ]
+            },
+            "then": {
+              "properties": {
+                "policy": {
+                  "const": "off"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "supported": {
+                  "const": true
+                }
+              },
+              "required": [
+                "supported"
+              ]
+            },
+            "then": {
+              "required": [
+                "e2ee_key"
+              ]
+            }
+          }
+        ]
+      },
+      "disabled_entry": {
+        "type": "object",
+        "description": "Pinpoint kill-switch entry. Disabled operations are default-denied with AUT205; a disabled e2ee_suite is no longer negotiated and production use fails with CRP301/CRP302 as applicable; disabled sig_algs or transports are removed from negotiation; disabled experimental_features are forced OFF.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "operation",
+              "e2ee_suite",
+              "sig_alg",
+              "transport",
+              "experimental_feature"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "description": "Operation name or trailing-* glob (e.g. \"std.fs.*\"), suite/alg/transport identifier, or feature flag name."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Short public reason for the disable."
+          },
+          "advisory_id": {
+            "type": "string",
+            "pattern": "^SNP-SA-[0-9]{4}-[0-9]{3}$",
+            "description": "Public security advisory identifier when the disable is security-related."
+          },
+          "since": {
+            "type": "string",
+            "description": "Spec release that introduced the disable (v<major>.<minor>.<patch>)."
+          }
+        },
+        "required": [
+          "kind",
+          "target"
+        ]
+      },
+      "job_event": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "output",
+              "progress",
+              "model_delta",
+              "log"
+            ]
+          },
+          "stream": {
+            "type": "string",
+            "enum": [
+              "stdout",
+              "stderr"
+            ]
+          },
+          "encoding": {
+            "type": "string",
+            "enum": [
+              "utf8",
+              "base64"
+            ]
+          },
+          "charset": {
+            "type": "string"
+          },
+          "charset_source": {
+            "type": "string",
+            "enum": [
+              "declared",
+              "os_default",
+              "detected",
+              "forced"
+            ]
+          },
+          "data": {
+            "type": "string"
+          },
+          "delta": {
+            "type": "string",
+            "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data on the same event)."
+          },
+          "finish_reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "current": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "type"
+        ]
+      },
+      "node_event": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "state_changed",
+              "activity",
+              "log"
+            ]
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$"
+          },
+          "target_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data": {
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "event_id",
+          "type",
+          "timestamp"
+        ]
+      }
+    },
+    "endpoints": {
+      "discovery_response": {
+        "type": "object",
+        "description": "GET /.well-known/suzume-node (200 OK, unsigned)",
+        "properties": {
+          "protocol_versions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+$"
+            }
+          },
+          "base_url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pairing": {
+            "type": "string",
+            "enum": [
+              "approval",
+              "closed"
+            ]
+          },
+          "transports": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "sig_algs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "e2ee_suites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "experimental_features": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "disabled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/disabled_entry"
+            }
+          },
+          "limits": {
+            "$ref": "#/$defs/limits"
+          }
+        },
+        "required": [
+          "protocol_versions",
+          "base_url",
+          "pairing",
+          "transports",
+          "sig_algs",
+          "e2ee_suites",
+          "limits"
+        ]
+      },
+      "pair_request": {
+        "type": "object",
+        "description": "POST /node/v0/pair request (unsigned)",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "platform": {
+            "type": "string",
+            "minLength": 1
+          },
+          "software": {
+            "type": "string",
+            "minLength": 1
+          },
+          "protocol_versions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+$"
+            }
+          },
+          "host": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "node_commit": {
+            "$ref": "#/$defs/b64url_unpadded"
+          }
+        },
+        "required": [
+          "name",
+          "platform",
+          "software",
+          "protocol_versions",
+          "node_commit"
+        ]
+      },
+      "pair_response": {
+        "type": "object",
+        "description": "POST /node/v0/pair 201 response (signed by Server)",
+        "properties": {
+          "pairing_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "server_key": {
+            "$ref": "#/$defs/jwk_p256"
+          },
+          "server_nonce": {
+            "$ref": "#/$defs/b64url_unpadded"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "pairing_id",
+          "server_key",
+          "server_nonce",
+          "expires_in"
+        ]
+      },
+      "pair_reveal_request": {
+        "type": "object",
+        "description": "POST /node/v0/pair/{id}/reveal request (signed by node_key; 204 on success)",
+        "properties": {
+          "node_key": {
+            "$ref": "#/$defs/jwk_p256"
+          },
+          "node_nonce": {
+            "$ref": "#/$defs/b64url_unpadded"
+          }
+        },
+        "required": [
+          "node_key",
+          "node_nonce"
+        ]
+      },
+      "pair_status_response": {
+        "type": "object",
+        "description": "GET /node/v0/pair/{id} 200 response (signed by node_key)",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "denied",
+              "expired"
+            ]
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "if": {
+          "properties": {
+            "status": {
+              "const": "approved"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        "then": {
+          "required": [
+            "node_id"
+          ]
+        }
+      },
+      "keys_get_response": {
+        "type": "object",
+        "description": "GET /node/v0/keys 200 response",
+        "properties": {
+          "server_key": {
+            "$ref": "#/$defs/jwk_p256"
+          },
+          "next_server_key": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/jwk_p256"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "server_key"
+        ]
+      },
+      "keys_put_request": {
+        "type": "object",
+        "description": "PUT /node/v0/keys request (dual-signed: sig1=old key, sig2=new key; 204 on success)",
+        "properties": {
+          "node_key": {
+            "$ref": "#/$defs/jwk_p256"
+          }
+        },
+        "required": [
+          "node_key"
+        ]
+      },
+      "e2ee_put_request": {
+        "description": "PUT /node/v0/e2ee request",
+        "$ref": "#/$defs/e2ee_peer_state"
+      },
+      "e2ee_response": {
+        "type": "object",
+        "description": "GET/PUT /node/v0/e2ee 200 response",
+        "properties": {
+          "server": {
+            "$ref": "#/$defs/e2ee_peer_state"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "e2ee",
+              "plaintext",
+              "blocked"
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/error_object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "server",
+          "mode"
+        ],
+        "if": {
+          "properties": {
+            "mode": {
+              "const": "blocked"
+            }
+          },
+          "required": [
+            "mode"
+          ]
+        },
+        "then": {
+          "required": [
+            "error"
+          ],
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/error_object"
+            }
+          }
+        }
+      },
+      "ping_request": {
+        "type": "object",
+        "description": "POST /node/v0/ping request",
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "nonce"
+        ]
+      },
+      "ping_response": {
+        "type": "object",
+        "description": "POST /node/v0/ping 200 response",
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "minLength": 1
+          },
+          "server_time": {
+            "$ref": "#/$defs/rfc3339_utc"
+          }
+        },
+        "required": [
+          "nonce",
+          "server_time"
+        ]
+      },
+      "heartbeat_request": {
+        "type": "object",
+        "description": "POST /node/v0/heartbeat request",
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          },
+          "manifest_hash": {
+            "$ref": "#/$defs/sha256_ref"
+          },
+          "running_jobs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "cpu_percent": {
+                "type": "number",
+                "minimum": 0
+              },
+              "mem_used": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mem_total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "required": [
+          "stopped"
+        ]
+      },
+      "heartbeat_response": {
+        "type": "object",
+        "description": "POST /node/v0/heartbeat 200 response",
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          },
+          "manifest_required": {
+            "type": "boolean"
+          },
+          "server_time": {
+            "$ref": "#/$defs/rfc3339_utc"
+          },
+          "e2ee_recheck": {
+            "type": "boolean"
+          },
+          "security_reload": {
+            "type": "boolean"
+          },
+          "protocol_reload": {
+            "type": "boolean"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "heartbeat_sec": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "poll_wait_sec": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "offline_stop_sec": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "heartbeat_sec",
+              "poll_wait_sec",
+              "offline_stop_sec"
+            ]
+          }
+        },
+        "required": [
+          "stopped",
+          "manifest_required",
+          "server_time",
+          "settings"
+        ]
+      },
+      "manifest_put_request": {
+        "type": "object",
+        "description": "PUT /node/v0/manifest request (replaces full manifest atomically)",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/manifest_target"
+            }
+          },
+          "mounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/manifest_mount"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/manifest_operation"
+            }
+          },
+          "docs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/manifest_doc"
+            }
+          }
+        },
+        "required": [
+          "operations"
+        ]
+      },
+      "manifest_put_response": {
+        "type": "object",
+        "description": "PUT /node/v0/manifest 200 response",
+        "properties": {
+          "manifest_hash": {
+            "$ref": "#/$defs/sha256_ref"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/prefixed_name"
+                },
+                "hash": {
+                  "$ref": "#/$defs/sha256_ref"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "approved",
+                    "pending",
+                    "rejected"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "hash",
+                "status"
+              ]
+            }
+          },
+          "docs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "hash": {
+                  "$ref": "#/$defs/sha256_ref"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "approved",
+                    "pending",
+                    "rejected"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "hash",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "manifest_hash",
+          "operations"
+        ]
+      },
+      "jobs_poll_response": {
+        "type": "object",
+        "description": "GET /node/v0/jobs 200 response (204 when empty)",
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "target_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "operation": {
+                  "$ref": "#/$defs/prefixed_name"
+                },
+                "operation_hash": {
+                  "$ref": "#/$defs/sha256_ref"
+                },
+                "args": {
+                  "type": "object"
+                },
+                "timeout_sec": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "ack_within_sec": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "actor": {
+                  "$ref": "#/$defs/actor"
+                }
+              },
+              "required": [
+                "id",
+                "operation",
+                "operation_hash",
+                "args",
+                "timeout_sec",
+                "ack_within_sec"
+              ]
+            }
+          },
+          "cancel": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "jobs",
+          "cancel"
+        ]
+      },
+      "job_ack_request": {
+        "type": "object",
+        "description": "POST /node/v0/jobs/{id}/ack request (204 on success)",
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "error": {
+            "$ref": "#/$defs/error_object"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "if": {
+          "properties": {
+            "accepted": {
+              "const": false
+            }
+          },
+          "required": [
+            "accepted"
+          ]
+        },
+        "then": {
+          "required": [
+            "error"
+          ]
+        }
+      },
+      "job_events_request": {
+        "type": "object",
+        "description": "POST /node/v0/jobs/{id}/events request (max 256 events)",
+        "properties": {
+          "events": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/$defs/job_event"
+            }
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "job_events_response": {
+        "type": "object",
+        "description": "POST /node/v0/jobs/{id}/events 200 response",
+        "properties": {
+          "last_seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cancel": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "last_seq",
+          "cancel"
+        ]
+      },
+      "job_result_request": {
+        "type": "object",
+        "description": "POST /node/v0/jobs/{id}/result request (204 on success)",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled",
+              "unknown"
+            ]
+          },
+          "last_seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "output": {
+            "type": "object"
+          },
+          "error": {
+            "$ref": "#/$defs/error_object"
+          },
+          "usage": {
+            "$ref": "#/$defs/result_usage"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "if": {
+          "properties": {
+            "state": {
+              "const": "failed"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        "then": {
+          "required": [
+            "error"
+          ]
+        }
+      },
+      "live_frame_meta": {
+        "type": "object",
+        "description": "Decoded JSON payload of Node-Frame-Meta (plaintext header or E2EE length-prefixed meta).",
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16384
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16384
+          },
+          "rect": {
+            "$ref": "#/$defs/rect"
+          },
+          "window_title": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "mime_type": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "description": "Image media type. REQUIRED in E2EE mode where Content-Type is application/suzume-node-e2ee."
+          }
+        },
+        "required": [
+          "capture_id",
+          "width",
+          "height"
+        ]
+      },
+      "approval_create_request": {
+        "type": "object",
+        "description": "POST /node/v0/requests request",
+        "properties": {
+          "request_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "approval",
+              "input"
+            ]
+          },
+          "job_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "type": "object"
+          },
+          "input_schema": {
+            "type": "object"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "allow_once",
+                    "allow_session",
+                    "reject_once",
+                    "reject_always"
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "label"
+              ]
+            }
+          },
+          "timeout_sec": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "default": 600
+          }
+        },
+        "required": [
+          "request_key",
+          "type",
+          "title"
+        ],
+        "if": {
+          "properties": {
+            "type": {
+              "const": "input"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        "then": {
+          "required": [
+            "input_schema"
+          ]
+        }
+      },
+      "approval_create_response": {
+        "type": "object",
+        "description": "POST /node/v0/requests 201/200 response",
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "resolved",
+              "expired",
+              "cancelled"
+            ]
+          }
+        },
+        "required": [
+          "request_id",
+          "state"
+        ]
+      },
+      "approval_status_response": {
+        "type": "object",
+        "description": "GET /node/v0/requests/{id} 200 response",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "resolved",
+              "expired",
+              "cancelled"
+            ]
+          },
+          "option_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {}
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "node_events_request": {
+        "type": "object",
+        "description": "POST /node/v0/events request (max 256 events; 204 on success)",
+        "properties": {
+          "events": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/$defs/node_event"
+            }
+          }
+        },
+        "required": [
+          "events"
+        ]
+      }
+    }
+  }
 }

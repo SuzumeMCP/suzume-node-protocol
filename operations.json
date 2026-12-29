@@ -70,7 +70,7 @@
     },
     "path_ref": {
       "type": "object",
-      "description": "Path contract for std.fs.*. In posix mode (default) the Server strips /nodes/<node_id>/ and passes {path_mode, mount, path}; the Node resolves it to the real path (Windows/POSIX/Android/iOS virtual roots/custom backend). In native mode the Server passes the path through unchanged and the Node handles resolution and rejection of ambiguous or relative paths with OPS701.",
+      "description": "Path contract for std.fs.*. In posix mode (default) the Server strips /nodes/<node_id>/ and passes {path_mode, mount, path}; use \"/\" or \".\" to address the mount root itself. In native mode the Server passes path unchanged and forbids mount. Nodes reject traversal (..), control chars, and ambiguous/relative native paths with OPS701. Windows-specific prohibitions (CON/PRN/AUX/NUL/COM1..9/LPT1..9, trailing dots/spaces, ADS ':', wildcards) apply only to mounts with path_style=\"windows\" (unless the underlying OS forbids them). Symlink/junction escapes fail with OPS701/OPS702. Case comparison follows path_style and case_sensitive.",
       "properties": {
         "path_mode": {
           "type": "string",
@@ -106,6 +106,13 @@
               "path_mode"
             ]
           },
+          "then": {
+            "not": {
+              "required": [
+                "mount"
+              ]
+            }
+          },
           "else": {
             "required": [
               "mount"
@@ -129,8 +136,7 @@
           "type": "boolean"
         },
         "detail": {
-          "type": "string",
-          "description": "Optional safe human debugging detail; MUST NOT contain secrets."
+          "type": "string"
         },
         "location": {
           "type": "object",
@@ -149,6 +155,22 @@
             "field": {
               "type": "string"
             }
+          }
+        },
+        "server_time": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$"
+        },
+        "last_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "supported_versions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+$"
           }
         }
       },
@@ -184,7 +206,15 @@
           },
           "required": [
             "kind"
-          ]
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          }
         },
         {
           "type": "object",
@@ -212,15 +242,45 @@
               "const": "scroll"
             },
             "delta_x": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": -100,
+              "maximum": 100
             },
             "delta_y": {
+              "type": "integer",
+              "minimum": -100,
+              "maximum": 100
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
               "type": "integer"
             }
           },
           "required": [
             "kind"
-          ]
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "delta_x"
+              ]
+            },
+            {
+              "required": [
+                "delta_y"
+              ]
+            }
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          }
         },
         {
           "type": "object",
@@ -229,8 +289,7 @@
               "const": "key"
             },
             "key": {
-              "type": "string",
-              "minLength": 1
+              "$ref": "#/$defs/canonical_key_names"
             }
           },
           "required": [
@@ -246,7 +305,10 @@
             },
             "keys": {
               "type": "string",
-              "description": "ASCII printable characters plus \\n and \\t only."
+              "description": "ASCII printable characters plus \\n and \\t only.",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^[\\x20-\\x7E\\n\\t]+$"
             },
             "delay_ms": {
               "type": "integer",
@@ -269,7 +331,8 @@
             "text": {
               "type": "string",
               "maxLength": 4096,
-              "description": "Unicode text, at most 4096 UTF-8 bytes."
+              "description": "Unicode text, non-empty and at most 4096 UTF-8 bytes (enforce byte length, not code points).",
+              "minLength": 1
             }
           },
           "required": [
@@ -284,19 +347,50 @@
               "const": "paste"
             },
             "text": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "data_base64": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "charset": {
               "type": "string"
+            },
+            "restore_clipboard": {
+              "type": "boolean",
+              "default": true,
+              "description": "Restore previous clipboard contents after pasting."
             }
           },
           "required": [
             "kind"
           ],
-          "description": "Paste payload at most 256 KiB; provide text or data_base64 (with optional charset)."
+          "description": "Paste payload at most 256 KiB (raw/UTF-8 bytes); provide text XOR data_base64. NUL bytes MUST be rejected. Mark injected payload transient/excluded from clipboard history when OS supports it.",
+          "oneOf": [
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "data_base64"
+              ]
+            }
+          ],
+          "if": {
+            "required": [
+              "text"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "charset"
+              ]
+            }
+          }
         },
         {
           "type": "object",
@@ -319,7 +413,15 @@
           "required": [
             "kind",
             "duration_ms"
-          ]
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          }
         },
         {
           "type": "object",
@@ -329,13 +431,311 @@
             },
             "ms": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 60000
             }
           },
           "required": [
             "kind",
             "ms"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "double_click"
+            },
+            "button": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "middle"
+              ],
+              "default": "left"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "right_click"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y"
+          ],
+          "description": "Convenience alias for click with button=\"right\"."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "mouse_move_rel"
+            },
+            "dx": {
+              "type": "integer",
+              "minimum": -10000,
+              "maximum": 10000
+            },
+            "dy": {
+              "type": "integer",
+              "minimum": -10000,
+              "maximum": 10000
+            }
+          },
+          "required": [
+            "kind",
+            "dx",
+            "dy"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "mouse_down"
+            },
+            "button": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "middle"
+              ],
+              "default": "left"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          },
+          "description": "Held buttons MUST be released on error, cancellation, or job completion."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "mouse_up"
+            },
+            "button": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "middle"
+              ],
+              "default": "left"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "drag",
+                "swipe"
+              ]
+            },
+            "button": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "middle"
+              ],
+              "default": "left"
+            },
+            "x1": {
+              "type": "integer"
+            },
+            "y1": {
+              "type": "integer"
+            },
+            "x2": {
+              "type": "integer"
+            },
+            "y2": {
+              "type": "integer"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 60000,
+              "default": 200
+            }
+          },
+          "required": [
+            "kind",
+            "x1",
+            "y1",
+            "x2",
+            "y2"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "pinch"
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 1.0
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 30000
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "Desktop fallback may emulate via Ctrl+wheel.",
+          "dependentRequired": {
+            "x": [
+              "y"
+            ],
+            "y": [
+              "x"
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "key_down"
+            },
+            "keys": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/canonical_key_names"
+              },
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "kind",
+            "keys"
+          ],
+          "description": "Held keys MUST be released on error, cancellation, or job completion. Use canonical_key_names."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "key_up"
+            },
+            "keys": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/canonical_key_names"
+              },
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "kind",
+            "keys"
+          ],
+          "description": "Release keys in reverse order of key_down. Use canonical_key_names."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "system_action"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "volume_up",
+                "volume_down",
+                "volume_mute",
+                "home",
+                "recents",
+                "overview",
+                "back",
+                "lock_screen",
+                "sleep",
+                "power",
+                "escape",
+                "notifications",
+                "ctrl_alt_del"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "action"
+          ],
+          "description": "Unsupported actions on a platform MUST return OPS709 UNSUPPORTED_OPERATION."
         }
       ]
     },
@@ -343,10 +743,408 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 100,
-      "description": "1-100 actions; the sum of wait times MUST NOT exceed 60 seconds.",
+      "description": "1-100 actions; the combined duration of wait, long_press, drag/swipe, and type_keys delays MUST NOT exceed 60 seconds.",
       "items": {
         "$ref": "#/$defs/input_action"
       }
+    },
+    "content_ref": {
+      "type": "object",
+      "description": "Binary transfer descriptor carried in args.content for /content streaming.",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": [
+            "upload",
+            "download"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "mime_type": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "direction",
+        "size",
+        "sha256",
+        "mime_type"
+      ]
+    },
+    "manifest_mount": {
+      "type": "object",
+      "properties": {
+        "mount": {
+          "type": "string",
+          "pattern": "^/(?:[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*)?$",
+          "description": "POSIX virtual mount point (\"/\" allowed for root mount)."
+        },
+        "path_style": {
+          "type": "string",
+          "enum": [
+            "windows",
+            "posix",
+            "virtual_root"
+          ]
+        },
+        "case_sensitive": {
+          "type": "boolean"
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "ro",
+            "rw",
+            "append"
+          ]
+        },
+        "allowed_mime": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "backend": {
+          "type": "string",
+          "minLength": 1
+        },
+        "max_file_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "supports_if_match": {
+          "type": "boolean"
+        },
+        "supports_symlinks": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mount",
+        "path_style",
+        "case_sensitive",
+        "access"
+      ]
+    },
+    "manifest_target": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "mounts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "manifest_doc": {
+      "type": "object",
+      "description": "Entry in manifest.docs[] (quarantined in node_docs until human approval).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "markdown",
+            "text"
+          ]
+        },
+        "content": {
+          "type": "string"
+        },
+        "hash": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "format",
+        "content",
+        "hash"
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "human",
+            "ai",
+            "automation",
+            "system"
+          ]
+        },
+        "overlay": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "kind"
+      ]
+    },
+    "job_event": {
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "output",
+            "progress",
+            "model_delta",
+            "log"
+          ]
+        },
+        "stream": {
+          "type": "string",
+          "enum": [
+            "stdout",
+            "stderr"
+          ]
+        },
+        "encoding": {
+          "type": "string",
+          "enum": [
+            "utf8",
+            "base64"
+          ]
+        },
+        "charset": {
+          "type": "string"
+        },
+        "charset_source": {
+          "type": "string",
+          "enum": [
+            "declared",
+            "os_default",
+            "detected",
+            "forced"
+          ]
+        },
+        "data": {
+          "type": "string"
+        },
+        "delta": {
+          "type": "string",
+          "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data on the same event)."
+        },
+        "finish_reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "current": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "type"
+      ]
+    },
+    "node_event": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "state_changed",
+            "activity",
+            "log"
+          ]
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$"
+        },
+        "target_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "data": {
+          "type": "object"
+        },
+        "message": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "event_id",
+        "type",
+        "timestamp"
+      ]
+    },
+    "canonical_key_names": {
+      "type": "string",
+      "enum": [
+        "ctrl",
+        "shift",
+        "alt",
+        "meta",
+        "enter",
+        "escape",
+        "tab",
+        "backspace",
+        "delete",
+        "insert",
+        "space",
+        "up",
+        "down",
+        "left",
+        "right",
+        "home",
+        "end",
+        "page_up",
+        "page_down",
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6",
+        "f7",
+        "f8",
+        "f9",
+        "f10",
+        "f11",
+        "f12",
+        "f13",
+        "f14",
+        "f15",
+        "f16",
+        "f17",
+        "f18",
+        "f19",
+        "f20",
+        "f21",
+        "f22",
+        "f23",
+        "f24",
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j",
+        "k",
+        "l",
+        "m",
+        "n",
+        "o",
+        "p",
+        "q",
+        "r",
+        "s",
+        "t",
+        "u",
+        "v",
+        "w",
+        "x",
+        "y",
+        "z",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "minus",
+        "equal",
+        "comma",
+        "period",
+        "slash",
+        "backslash",
+        "semicolon",
+        "quote",
+        "bracket_left",
+        "bracket_right",
+        "backquote",
+        "control",
+        "super",
+        "win",
+        "cmd",
+        "command",
+        "return",
+        "esc",
+        "del"
+      ],
+      "description": "Canonical lowercase key names for key / key_down / key_up: modifiers (ctrl, shift, alt, meta), navigation (enter, escape, tab, backspace, delete, insert, space, up, down, left, right, home, end, page_up, page_down), function keys (f1..f24), alphanumeric (a..z, 0..9), punctuation (minus, equal, comma, period, slash, backslash, semicolon, quote, bracket_left, bracket_right, backquote). Accepted aliases: control->ctrl, super/win/cmd/command->meta, return->enter, esc->escape, del->delete. Unknown key names return OPS709 UNSUPPORTED_OPERATION."
     }
   },
   "operations": [
@@ -380,6 +1178,56 @@
       }
     },
     {
+      "name": "std.node.info",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": false,
+      "summary": "Return runtime Node environment info (OS, arch, timezone, default_charset, supported_charsets, software).",
+      "summary_ja": "Node の実行環境情報（OS・arch・timezone・既定文字コード・対応文字コード一覧・software）を返す。",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "os": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "default_charset": {
+            "type": "string"
+          },
+          "supported_charsets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "software": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "os",
+          "arch"
+        ]
+      }
+    },
+    {
       "name": "std.shell.exec",
       "status": "stable",
       "since": "0.1",
@@ -408,42 +1256,81 @@
           "elevated": {
             "type": "boolean",
             "default": false,
-            "description": "Request elevated execution; the Node MUST NOT silently elevate when standard privilege fails (OPS707)."
+            "description": "Request elevated execution. If true and Node cannot elevate, fail with OPS707. If false and Node itself runs elevated, Node MUST de-escalate to a standard user token or fail with OPS707 (never silently run elevated)."
           },
           "output_encoding": {
             "type": "string",
             "default": "raw",
-            "enum": [
-              "raw",
-              "utf-8",
-              "shift_jis",
-              "windows-31j",
-              "euc-jp",
-              "iso-2022-jp",
-              "iso-8859-1",
-              "utf-16le",
-              "utf-16be",
-              "ascii",
-              "unknown",
-              "binary"
-            ],
-            "description": "\"raw\" preserves bytes losslessly (default); \"utf-8\" opts into UTF-8 transcoding; any listed IANA charset requests that view. cp932/ms932 normalize to windows-31j."
+            "pattern": "^([rR][aA][wW]|[uU][tT][fF]-8|[sS][hH][iI][fF][tT]_[jJ][iI][sS]|[wW][iI][nN][dD][oO][wW][sS]-31[jJ]|[cC][pP]932|[mM][sS]932|[eE][uU][cC]-[jJ][pP]|[iI][sS][oO]-2022-[jJ][pP]|[iI][sS][oO]-8859-1|[uU][tT][fF]-16[lL][eE]|[uU][tT][fF]-16[bB][eE]|[aA][sS][cC][iI][iI])$",
+            "description": "\"raw\" preserves bytes losslessly (default); \"utf-8\" opts into UTF-8 transcoding; IANA names are matched case-insensitively and cp932/ms932 normalize to windows-31j. Canonical lowercase values: raw, utf-8, shift_jis, windows-31j, cp932, ms932, euc-jp, iso-2022-jp, iso-8859-1, utf-16le, utf-16be, ascii."
           },
           "input_encoding": {
             "type": "string",
             "description": "Reserved for future stdin transcoding; MUST NOT be required."
+          },
+          "shell": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "sh",
+              "bash",
+              "cmd",
+              "powershell",
+              "pwsh",
+              "direct"
+            ],
+            "default": "auto",
+            "description": "Shell interpreter; \"direct\" executes args[] without a shell."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional argv list when shell=\"direct\"."
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Optional environment variables added/overridden for the command."
+          },
+          "stdin": {
+            "type": "string",
+            "description": "Optional UTF-8 stdin payload."
+          },
+          "stdin_base64": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional raw base64 stdin payload."
           }
         },
         "required": [
           "command"
-        ]
+        ],
+        "not": {
+          "required": [
+            "stdin",
+            "stdin_base64"
+          ]
+        }
       },
       "output_schema": {
         "type": "object",
         "properties": {
           "exit_code": {
             "type": "integer",
-            "description": "Process exit code. A non-zero exit code is reported with OPS708 in result.error alongside exit_code."
+            "description": "Process exit code. Non-zero exit codes report state=\"failed\" with OPS708 in result.error alongside exit_code in result.output."
+          },
+          "timed_out": {
+            "type": "boolean"
+          },
+          "signal": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -464,7 +1351,20 @@
       "summary": "List a directory (max 2000 entries + truncated; optional raw_name_base64 / name_charset for non-UTF-8 names).",
       "summary_ja": "ディレクトリ一覧を取得する（最大 2000 件＋truncated、非 UTF-8 名は raw_name_base64 / name_charset を任意で付与）。",
       "input_schema": {
-        "$ref": "#/$defs/path_ref"
+        "allOf": [
+          {
+            "$ref": "#/$defs/path_ref"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        ]
       },
       "output_schema": {
         "type": "object",
@@ -481,7 +1381,9 @@
                 },
                 "raw_name_base64": {
                   "type": "string",
-                  "description": "Optional: unpadded base64url of the original name bytes."
+                  "description": "Optional: unpadded base64url (RFC 4648 §5) of the original name bytes. Kept as raw_name_base64 for v0.1 compatibility.",
+                  "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$",
+                  "minLength": 1
                 },
                 "name_charset": {
                   "type": "string",
@@ -514,11 +1416,61 @@
           "truncated": {
             "type": "boolean",
             "description": "True when more than 2000 entries exist."
+          },
+          "next_cursor": {
+            "type": "string"
           }
         },
         "required": [
           "entries",
           "truncated"
+        ]
+      }
+    },
+    {
+      "name": "std.fs.stat",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "Return metadata for a single file/directory entry (exists, kind, size, modified_at, sha256?).",
+      "summary_ja": "単一ファイル／ディレクトリのメタデータ（exists・kind・size・modified_at・任意 sha256）を返す。",
+      "input_schema": {
+        "$ref": "#/$defs/path_ref"
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exists": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file",
+              "directory",
+              "symlink",
+              "other"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "modified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          }
+        },
+        "required": [
+          "exists"
         ]
       }
     },
@@ -535,7 +1487,43 @@
       "summary": "Stream a file via /content; returns {size, sha256, charset?}.",
       "summary_ja": "/content でファイルをストリーム転送する。{size, sha256, charset?} を返す。",
       "input_schema": {
-        "$ref": "#/$defs/path_ref"
+        "allOf": [
+          {
+            "$ref": "#/$defs/path_ref"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "length": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_bytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "content": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/content_ref"
+                  },
+                  {
+                    "properties": {
+                      "direction": {
+                        "const": "download"
+                      }
+                    }
+                  }
+                ],
+                "description": "Optional download payload descriptor (direction MUST be \"download\")."
+              }
+            }
+          }
+        ]
       },
       "output_schema": {
         "type": "object",
@@ -584,6 +1572,72 @@
               "charset_hint": {
                 "type": "string",
                 "description": "Optional IANA charset hint for text content."
+              },
+              "if_mode": {
+                "type": "string",
+                "enum": [
+                  "create_only",
+                  "if_match",
+                  "overwrite"
+                ],
+                "description": "create_only (default when if_match is omitted): fail with OPS714 if target exists (atomic O_CREAT|O_EXCL); if_match (explicit or implied when if_match is supplied without if_mode): require existing SHA-256 to match if_match (else 412 DAT603); overwrite: replace via same-filesystem 0600 temp file + fsync + atomic rename, cleaned up on failure/cancel."
+              },
+              "content": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/content_ref"
+                  },
+                  {
+                    "properties": {
+                      "direction": {
+                        "const": "upload"
+                      }
+                    }
+                  }
+                ],
+                "description": "Upload payload descriptor (direction MUST be \"upload\"; 0-byte files use size: 0 and sha256 of empty bytes)."
+              }
+            },
+            "required": [
+              "content"
+            ]
+          },
+          {
+            "if": {
+              "properties": {
+                "if_mode": {
+                  "const": "if_match"
+                }
+              },
+              "required": [
+                "if_mode"
+              ]
+            },
+            "then": {
+              "required": [
+                "if_match"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "if_mode": {
+                  "enum": [
+                    "create_only",
+                    "overwrite"
+                  ]
+                }
+              },
+              "required": [
+                "if_mode"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "if_match"
+                ]
               }
             }
           }
@@ -598,11 +1652,101 @@
           },
           "sha256": {
             "$ref": "#/$defs/sha256"
+          },
+          "created": {
+            "type": "boolean"
           }
         },
         "required": [
           "size",
           "sha256"
+        ]
+      }
+    },
+    {
+      "name": "std.fs.mkdir",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "write",
+      "exclusive": null,
+      "idempotent": false,
+      "cancellable": false,
+      "summary": "Create a directory (optional parents: true). Fails with OPS714 if already exists when parents is false.",
+      "summary_ja": "ディレクトリを作成する（任意で parents: true）。parents が false で既存なら OPS714。",
+      "input_schema": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/path_ref"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "parents": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "created"
+        ]
+      }
+    },
+    {
+      "name": "std.fs.move",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "write",
+      "exclusive": null,
+      "idempotent": false,
+      "cancellable": false,
+      "summary": "Atomically move or rename a file/directory within the Node (create_only | overwrite).",
+      "summary_ja": "Node 内でファイル／ディレクトリをアトミックに移動・リネームする（create_only | overwrite）。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "$ref": "#/$defs/path_ref"
+          },
+          "dst": {
+            "$ref": "#/$defs/path_ref"
+          },
+          "if_mode": {
+            "type": "string",
+            "enum": [
+              "create_only",
+              "overwrite"
+            ],
+            "default": "create_only"
+          }
+        },
+        "required": [
+          "src",
+          "dst"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "moved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "moved"
         ]
       }
     },
@@ -616,8 +1760,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Delete a file or empty directory; refuses drive roots and non-empty directories.",
-      "summary_ja": "ファイルまたは空ディレクトリを削除する。ドライブ直下・ルートや空でないディレクトリは拒否する。",
+      "summary": "Delete a file or empty directory; refuses drive/mount/volume roots (OPS711) and non-empty directories (OPS710).",
+      "summary_ja": "ファイルまたは空ディレクトリを削除する。ドライブ/マウント/ボリュームルート（OPS711）や空でないディレクトリ（OPS710）は拒否する。",
       "input_schema": {
         "$ref": "#/$defs/path_ref"
       },
@@ -630,6 +1774,77 @@
         },
         "required": [
           "deleted"
+        ]
+      }
+    },
+    {
+      "name": "std.desktop.monitors",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "List connected monitors/displays with geometry, primary flag, DPI/scale_factor, and rotation.",
+      "summary_ja": "接続中のモニタ／ディスプレイ一覧（矩形・primary・DPI/scale_factor・回転）を返す。",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "monitors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "name": {
+                  "type": "string"
+                },
+                "rect": {
+                  "$ref": "#/$defs/rect"
+                },
+                "work_area": {
+                  "$ref": "#/$defs/rect"
+                },
+                "primary": {
+                  "type": "boolean"
+                },
+                "dpi": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "scale_factor": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "rotation": {
+                  "type": "integer",
+                  "enum": [
+                    0,
+                    90,
+                    180,
+                    270
+                  ]
+                }
+              },
+              "required": [
+                "index",
+                "rect",
+                "primary"
+              ]
+            }
+          }
+        },
+        "required": [
+          "monitors"
         ]
       }
     },
@@ -671,6 +1886,27 @@
                 },
                 "visible": {
                   "type": "boolean"
+                },
+                "foreground": {
+                  "type": "boolean"
+                },
+                "minimized": {
+                  "type": "boolean"
+                },
+                "elevated": {
+                  "type": "boolean"
+                },
+                "monitor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "dpi": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "scale_factor": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
                 }
               },
               "required": [
@@ -692,72 +1928,241 @@
       "deprecated_since": null,
       "removed_in": null,
       "risk": "read",
-      "exclusive": "std.desktop.session",
+      "exclusive": "std.desktop.capture",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Capture a screenshot streamed via /content (or /live when live: true); capture_mode: auto | wgc | gdi.",
-      "summary_ja": "スクリーンショットを撮って /content でストリーム返却する（live: true のときは /live）。capture_mode: auto | wgc | gdi。",
+      "summary": "Stream via /content (or /live when live: true); capture_mode supports auto and cross-platform backends (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer); max 16384x16384 and 64M px.",
+      "summary_ja": "/content で配信（live: true 時は /live）。capture_mode は auto および各OS方式（wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer）に対応。最大 16384x16384・64M px。",
       "input_schema": {
         "type": "object",
         "properties": {
           "live": {
             "type": "boolean",
             "default": false,
-            "description": "When true, stream frames to POST /node/v0/jobs/{id}/live."
+            "description": "When true, stream frames to POST /node/v{major}/jobs/{id}/live until 410 DAT604, cancel, or max_frames."
           },
           "capture_mode": {
             "type": "string",
             "enum": [
               "auto",
               "wgc",
-              "gdi"
+              "gdi",
+              "screencapturekit",
+              "pipewire",
+              "xshm",
+              "mediaprojection",
+              "replaykit",
+              "v4l2",
+              "ipmi",
+              "framebuffer"
             ],
             "default": "auto"
           },
           "window_id": {
             "type": "string",
-            "description": "Optional window to capture instead of the full desktop."
-          }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "capture_id": {
+            "description": "Optional window to capture instead of the full desktop.",
+            "minLength": 1
+          },
+          "screen": {
             "type": "string",
-            "description": "Identifier proving the current capture geometry for subsequent std.input.send / std.input.send_screen calls."
+            "pattern": "^(screen|screen:all|monitor:(0|[1-9][0-9]*))$",
+            "description": "Screen target mutually exclusive with window_id (primary, virtual desktop, or monitor index)."
           },
-          "width": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "height": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "sha256": {
-            "$ref": "#/$defs/sha256"
-          },
-          "mime_type": {
+          "format": {
             "type": "string",
             "enum": [
-              "image/png",
-              "image/jpeg",
-              "image/webp"
-            ]
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "default": "png"
+          },
+          "quality": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 85
+          },
+          "max_width": {
+            "type": "integer",
+            "minimum": 320,
+            "maximum": 3840,
+            "description": "Optional downscale width limit in pixels."
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "description": "Optional maximum encoded image size in bytes."
+          },
+          "live_options": {
+            "type": "object",
+            "properties": {
+              "fps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10
+              },
+              "max_frames": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
           }
         },
-        "required": [
-          "capture_id",
-          "width",
-          "height",
-          "size",
-          "sha256",
-          "mime_type"
+        "not": {
+          "allOf": [
+            {
+              "required": [
+                "window_id"
+              ]
+            },
+            {
+              "required": [
+                "screen"
+              ]
+            }
+          ]
+        },
+        "description": "When both window_id and screen are omitted, defaults to \"screen\" (primary monitor). Uses exclusive group std.desktop.capture so live: true streams do not block std.input.send."
+      },
+      "output_schema": {
+        "oneOf": [
+          {
+            "title": "Single capture result (live: false or omitted)",
+            "type": "object",
+            "properties": {
+              "live": {
+                "const": false
+              },
+              "capture_id": {
+                "type": "string",
+                "description": "Opaque identifier proving the capture geometry for subsequent std.input.send / std.input.send_screen calls. Server/Node MUST invalidate capture_id on window/monitor resize, move, DPI change, focus/secure-desktop transition, node stop/disconnect, or after the Node-enforced TTL (recommended 60s, max 300s). Stale capture_id returns 409 OPS703."
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16384
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16384
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "mime_type": {
+                "type": "string",
+                "enum": [
+                  "image/png",
+                  "image/jpeg",
+                  "image/webp"
+                ]
+              },
+              "rect": {
+                "$ref": "#/$defs/rect"
+              },
+              "coord_space": {
+                "type": "string",
+                "enum": [
+                  "physical_virtual_desktop",
+                  "logical_points",
+                  "dp",
+                  "framebuffer"
+                ],
+                "default": "physical_virtual_desktop"
+              },
+              "actual_capture_mode": {
+                "type": "string",
+                "enum": [
+                  "wgc",
+                  "gdi",
+                  "screencapturekit",
+                  "pipewire",
+                  "xshm",
+                  "mediaprojection",
+                  "replaykit",
+                  "v4l2",
+                  "ipmi",
+                  "framebuffer"
+                ]
+              },
+              "capture_fallback_reason": {
+                "type": "string"
+              },
+              "window_title": {
+                "type": "string"
+              },
+              "app": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "capture_id",
+              "width",
+              "height",
+              "size",
+              "sha256",
+              "mime_type"
+            ]
+          },
+          {
+            "title": "Live stream result (live: true)",
+            "type": "object",
+            "properties": {
+              "live": {
+                "const": true
+              },
+              "frames_sent": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "last_frame_seq": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "stopped_reason": {
+                "type": "string",
+                "enum": [
+                  "live_gone",
+                  "cancelled",
+                  "max_frames",
+                  "error"
+                ]
+              }
+            },
+            "required": [
+              "live"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "capture_id"
+                  ]
+                },
+                {
+                  "required": [
+                    "sha256"
+                  ]
+                },
+                {
+                  "required": [
+                    "size"
+                  ]
+                },
+                {
+                  "required": [
+                    "mime_type"
+                  ]
+                }
+              ]
+            }
+          }
         ]
       }
     },
@@ -777,12 +2182,38 @@
         "type": "object",
         "properties": {
           "window_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "capture_id": {
             "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "max_depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
           }
-        }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "window_id"
+            ]
+          },
+          {
+            "required": [
+              "capture_id"
+            ]
+          }
+        ]
       },
       "output_schema": {
         "type": "object",
@@ -807,16 +2238,33 @@
                 },
                 "enabled": {
                   "type": "boolean"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "focused": {
+                  "type": "boolean"
+                },
+                "bounds_norm": {
+                  "$ref": "#/$defs/rect"
+                },
+                "center": {
+                  "$ref": "#/$defs/point"
                 }
               },
               "required": [
                 "id"
               ]
             }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more than 500 elements exist."
           }
         },
         "required": [
-          "elements"
+          "elements",
+          "truncated"
         ]
       }
     },
@@ -858,16 +2306,60 @@
           },
           "width": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 1,
+            "maximum": 32768
           },
           "height": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 1,
+            "maximum": 32768
+          },
+          "force": {
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
           "window_id",
           "action"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "move"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "required": [
+                "x",
+                "y"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "resize"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "required": [
+                "width",
+                "height"
+              ]
+            }
+          }
         ]
       },
       "output_schema": {
@@ -875,6 +2367,25 @@
         "properties": {
           "window_id": {
             "type": "string"
+          },
+          "rect": {
+            "$ref": "#/$defs/rect"
+          },
+          "window_title": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "minimized",
+              "maximized",
+              "closed",
+              "unknown"
+            ]
           }
         },
         "required": [
@@ -892,25 +2403,39 @@
       "exclusive": "std.desktop.session",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Window-scoped input; capture_id or element_id MUST; actions 1-100, wait sum <= 60s, long_press 50-30000 ms, type_text <= 4096 UTF-8 bytes, paste <= 256 KiB.",
-      "summary_ja": "ウィンドウ対象の入力。capture_id または element_id が必須。actions 1〜100 件、待機合計 60 秒以内、long_press 50〜30000 ms、type_text 4096 UTF-8 バイト以内、paste 256 KiB 以内。",
+      "summary": "Window-scoped input; window_id + (capture_id or element_id) MUST; actions 1-100, combined wait <= 60s, long_press 50-30000 ms, type_text <= 4096 UTF-8 bytes, paste <= 256 KiB.",
+      "summary_ja": "ウィンドウ対象の入力。window_id と (capture_id または element_id) が必須。actions 1〜100 件、待機合計 60 秒以内、long_press 50〜30000 ms、type_text 4096 UTF-8 バイト以内、paste 256 KiB 以内。",
       "input_schema": {
         "type": "object",
         "properties": {
           "window_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Target window ID. Empty window_id MUST NOT fall back to \"screen\" (use std.input.send_screen).",
+            "minLength": 1
           },
           "capture_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "element_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "actions": {
             "$ref": "#/$defs/action_list"
+          },
+          "coord_mode": {
+            "type": "string",
+            "enum": [
+              "pixel",
+              "normalized"
+            ],
+            "default": "pixel",
+            "description": "pixel (physical pixels, default) or normalized (0..1000 mapped onto target rect)."
           }
         },
         "required": [
+          "window_id",
           "actions"
         ],
         "anyOf": [
@@ -923,6 +2448,61 @@
             "required": [
               "element_id"
             ]
+          }
+        ],
+        "description": "Window-scoped input. Provide capture_id or element_id (or both). When element_id is used alone, the Node re-enumerates UI elements, ensures a unique enabled match, and fills missing (x, y) with the element center. Empty window_id MUST NOT fall back to \"screen\".",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "coord_mode": {
+                  "const": "normalized"
+                }
+              },
+              "required": [
+                "coord_mode"
+              ]
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "x1": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "y1": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "x2": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "y2": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         ]
       },
@@ -956,20 +2536,84 @@
         "properties": {
           "screen": {
             "type": "string",
-            "pattern": "^(screen|screen:all|monitor:[0-9]+)$",
+            "pattern": "^(screen|screen:all|monitor:(0|[1-9][0-9]*))$",
             "description": "\"screen\", \"screen:all\", or \"monitor:<n>\" (n >= 0)."
           },
           "capture_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "actions": {
             "$ref": "#/$defs/action_list"
+          },
+          "coord_mode": {
+            "type": "string",
+            "enum": [
+              "pixel",
+              "normalized"
+            ],
+            "default": "pixel",
+            "description": "pixel (physical pixels, default) or normalized (0..1000 mapped onto target rect)."
           }
         },
         "required": [
           "screen",
           "capture_id",
           "actions"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "coord_mode": {
+                  "const": "normalized"
+                }
+              },
+              "required": [
+                "coord_mode"
+              ]
+            },
+            "then": {
+              "properties": {
+                "actions": {
+                  "items": {
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "x1": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "y1": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "x2": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
+                      "y2": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         ]
       },
       "output_schema": {
@@ -995,8 +2639,8 @@
       "exclusive": "std.desktop.session",
       "idempotent": true,
       "cancellable": true,
-      "summary": "Read clipboard text (max 256 KiB); {text} plus optional data_base64 / charset.",
-      "summary_ja": "クリップボードのテキストを取得する（最大 256 KiB）。{text} に任意で data_base64 / charset を付ける。",
+      "summary": "Read clipboard text (max 256 KiB); {text} plus optional data_base64 / charset. MUST respect OS password-manager/concealed clipboard exclusion markers.",
+      "summary_ja": "クリップボードのテキストを取得する（最大 256 KiB）。{text} に任意で data_base64 / charset を付ける。 OS のパスワードマネージャー／機密除外マーカーを尊重必須。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -1012,6 +2656,10 @@
           },
           "charset": {
             "type": "string"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when clipboard content exceeded 256 KiB and was truncated."
           }
         },
         "required": [
@@ -1029,8 +2677,8 @@
       "exclusive": "std.desktop.session",
       "idempotent": true,
       "cancellable": true,
-      "summary": "Write clipboard text (max 256 KiB); {text} plus optional data_base64 / charset.",
-      "summary_ja": "クリップボードへテキストを書き込む（最大 256 KiB）。{text} に任意で data_base64 / charset を付ける。",
+      "summary": "Write clipboard text (max 256 KiB raw/UTF-8 bytes); provide either text or data_base64 (with optional charset).",
+      "summary_ja": "クリップボードへテキストを書き込む（最大 256 KiB）。text または data_base64（任意で charset）のどちらか一方を指定。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1038,13 +2686,14 @@
             "type": "string"
           },
           "data_base64": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "charset": {
             "type": "string"
           }
         },
-        "anyOf": [
+        "oneOf": [
           {
             "required": [
               "text"
@@ -1059,7 +2708,18 @@
       },
       "output_schema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "bytes_written": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of UTF-8 or raw bytes written to the clipboard."
+          },
+          "truncated": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if the OS or Node truncated the payload to enforce limits."
+          }
+        }
       }
     },
     {
@@ -1083,12 +2743,52 @@
               "on",
               "off",
               "reset",
+              "cycle",
               "status"
+            ]
+          },
+          "force": {
+            "type": "boolean",
+            "default": false,
+            "description": "When false, attempt graceful shutdown/reset first; when true, cut power immediately."
+          },
+          "boot_device": {
+            "type": "string",
+            "enum": [
+              "disk",
+              "cd",
+              "pxe",
+              "bios"
             ]
           }
         },
         "required": [
           "action"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "force": {
+                  "const": true
+                }
+              },
+              "required": [
+                "force"
+              ]
+            },
+            "then": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "off",
+                    "reset",
+                    "cycle"
+                  ]
+                }
+              }
+            }
+          }
         ]
       },
       "output_schema": {
@@ -1099,6 +2799,7 @@
             "enum": [
               "on",
               "off",
+              "transitioning",
               "unknown"
             ]
           }
@@ -1166,13 +2867,14 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Generic inference/completion (model, messages or prompt, params?, stream?); streams via events; all quota, billing and concurrency are enforced by the Node (SYS802 on exhaustion; open result.usage object).",
-      "summary_ja": "汎用推論・生成（model、messages または prompt、任意で params / stream）。イベントでストリーム出力し、クォータ・課金・同時実行はすべて Node が管理（上限超過は SYS802、消費量は任意の result.usage）。",
+      "summary": "Generic inference/completion (model, messages or prompt, params?, stream?); streams via events; all quota, billing and concurrency are enforced by the Node (SYS802 on exhaustion; open result.usage object). Note: result.usage is a sibling of result.output in the job result envelope.",
+      "summary_ja": "汎用推論・生成（model、messages または prompt、任意で params / stream）。イベントでストリーム出力し、クォータ・課金・同時実行はすべて Node が管理（上限超過は SYS802、消費量は任意の result.usage）。 注: result.usage はジョブ結果エンベロープで output と兄弟フィールド。",
       "input_schema": {
         "type": "object",
         "properties": {
           "model": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "messages": {
             "type": "array",
@@ -1180,23 +2882,62 @@
               "type": "object",
               "properties": {
                 "role": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Recommended: system, user, assistant, tool."
                 },
                 "content": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 }
               },
               "required": [
                 "role",
                 "content"
               ]
-            }
+            },
+            "minItems": 1
           },
           "prompt": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "params": {
-            "type": "object"
+            "type": "object",
+            "description": "Optional inference parameters. Unknown vendor-specific keys are allowed.",
+            "properties": {
+              "temperature": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "top_p": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              },
+              "max_tokens": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "stop": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1
+                  }
+                ]
+              }
+            },
+            "additionalProperties": true
           },
           "stream": {
             "type": "boolean",
@@ -1206,7 +2947,7 @@
         "required": [
           "model"
         ],
-        "anyOf": [
+        "oneOf": [
           {
             "required": [
               "messages"
@@ -1226,10 +2967,30 @@
             "type": "string"
           },
           "finish_reason": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "description": "Recommended values: stop, length, content_filter, cancelled, error."
           }
-        }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "finish_reason"
+            ]
+          }
+        ]
       }
     }
-  ]
+  ],
+  "schema_note": "Forward-compatibility rule: implementations MUST ignore unknown JSON fields (do NOT compile these schemas with additionalProperties: false). Byte-size limits (e.g., UTF-8 byte caps on type_text, command, cwd, clipboard, paste) MUST be enforced on UTF-8/raw byte length, not Unicode code point count (JSON Schema maxLength)."
 }

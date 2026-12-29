@@ -1,124 +1,132 @@
 # Suzume Node Protocol v0.1（日本語併設版）
 
-2026-12-29 · SuzumeMCP/suzume-node-protocol · 正式仕様 — リリース **v0.1.0**（ワイヤープロトコル `0.1`、基準パス `/node/v0`）
+2026-12-29 · SuzumeMCP/suzume-node-protocol · 正式仕様書 — リリース **v0.1.0**（ワイヤー版 `0.1`、基準パス `/node/v0`）
 
 英語正本: [`SPEC.md`](SPEC.md) · 機械可読バンドル: [`protocol.json`](protocol.json) · [`operations.json`](operations.json) · [`errors.json`](errors.json)
 
-> **バージョンの要点:** ワイヤープロトコルは `0.1`（major `0` / minor `1`）で、基準パスは `/node/v0`。同一 major 内の minor 更新は後方互換で、破壊的変更には新しい major（例: `/node/v1`）が必要です。`suzume-node` / `suzume-server` のソフトウェア版数はプロトコル版数と独立しています（§1.2）。
+> **バージョニング要約:** ワイヤー版は `0.1`（major `0`, minor `1`）で、基準パスは `/node/v0` です。同一 major 内の minor 更新は後方互換です。破壊的変更は新しい major（例: `/node/v1`）で行います。`suzume-node` / `suzume-server` のソフトウェア版数はプロトコル版数と独立しています（§1.2）。
 
 ## 1. 設計原則・基本ルール
 
-Suzume Node Protocol は SuzumeMCP の公開 Node ⇔ Server プロトコルです。**通信はすべて Node から Server への外向き**で、Node は待ち受けポートを開けません。
+Suzume Node Protocol は SuzumeMCP の公開実装可能な Node ⇔ Server プロトコルです。**通信はすべて Node から Server への外向き**で、Node は待ち受けポートを開けません。
 
-### 1.1 Node を特別扱いしない構成（Composable Profiles）
+### 1.1 Node を特別扱いしない構成（No Special-Cased Node Types）
 
-`node_type`（`pc` / `kvm` / `ai` / `mcu` 等）による種別固定は**行いません**。すべての Node が同一のトランスポートを使い、`manifest` の `operations[]` で**できる操作の組み合わせを自己申告**します。
+**`node_type` enum（`pc`, `kvm`, `ai`, `mcu` 等）は存在しません。** すべての Node が同一のトランスポートを使い、manifest の **`operations[]` でできる操作の組み合わせを自己申告**します。
 
-- PC・KVM・Linuxサーバー・スマホ・マイコン変換器などが、`std.desktop.*`・`std.shell.*`・`std.fs.*`・`std.input.*`・`std.kvm.*`・`std.model.*` と、開発/実験用の `dev.*`、独自拡張の `x.<reverse-domain>.<action>` を自由に組み合わせられます。
-- **ブリッジ／`target` パターン**: 通信上の単位は常に **`1接続主体（鍵ペア）＝ 1 node_id`**（同一PCで複数起動時は `--instance <name>`、表示グループ用に任意の `host` / `tags`）。複数マイコン（ESP32 等）を束ねる変換Nodeは、1 Node として接続しつつ `manifest.targets[]` とジョブ/イベントの `target_id` で配下機器を区別します。
+- 物理 PC・ハードウェア KVM・ヘッドレス Linux・スマートフォン・ハイブリッドブリッジが、標準操作（`std.desktop.*`・`std.shell.*`・`std.fs.*`・`std.input.*`・`std.model.*` 等）と開発用実験操作（`dev.*`）、第三者拡張（`x.<reverse-domain>.<action>`）を自由に組み合わせられます。
+- **ブリッジ／`target` パターン**: 通信上の単位は厳密に **1 接続主体（鍵ペア）＝ 1 `node_id`** です（同一 PC で複数起動時は `--instance <name>`、表示グループ用に任意の `host`/`tags` メタデータを使用）。複数マイコン（例: LAN/シリアル配下の ESP32）を束ねる 1 つのブリッジ Node は、manifest の任意の `targets[]` とジョブ/イベント/リクエストの `target_id` で論理子機器を公開できます（MAY）。
 
-### 1.2 プロトコル版数とソフトウェア版数の分離
+### 1.2 プロトコルバージョンとソフトウェア版数の分離
 
-**ソフトウェア版数はプロトコル版数と独立**です。`suzume-node` / `suzume-server` のソフトウェア版数をワイヤー交渉に使いません。1 つのソフトウェアバイナリが**複数の major を同時にサービス MAY** します（例: `/node/v0` と `/node/v1` の並行提供）。
+**ソフトウェア版数はプロトコル版数と独立しています。** `suzume-node` / `suzume-server` の版数はワイヤーネゴシエーションに使われません。1 つのバイナリが**複数プロトコル major を同時提供**できます（例: `/node/v0` と `/node/v1` の併設）。
 
-**正式リリース規則**（この仕様のすべての正式リリースに適用）:
+**正式リリース規則:**
 
-| 対象 | 形式 | 規則 |
+| 対象 | 形式 | ルール |
 | --- | --- | --- |
-| URL 基準パス | `/node/v<major>`（例: `/node/v0`, `/node/v1`） | **破壊的変更**（基本的なトランスポート/形式変更、`std.*` 操作の削除など）のときだけ major を上げる |
-| ワイヤーヘッダー | `Node-Protocol: <major>.<minor>`（2 要素のみ、例: `0.1`, `0.2`） | 同一 major は**後方互換**。minor は機能追加と非推奨化（非推奨機能は生かしたまま） |
-| 仕様リポジトリのタグ／Release | `v<major>.<minor>.<patch>`（例: `v0.1.0`, `v0.1.1`） | patch は誤字・明確化・翻訳・緊急セキュリティ停止のみで、**ワイヤー互換を変えない** |
+| URL 基準パス | `/node/v{major}`（例: `/node/v0`, `/node/v1`） | **破壊的変更のときのみ** major を上げる（基本トランスポート/形式変更、`std.*` の削除など）。 |
+| ワイヤーヘッダー | `Node-Protocol: <major>.<minor>`（2 要素のみ。例: `0.1`, `0.2`） | 同一 major は**後方互換**。minor 更新は機能追加と非推奨化（非推奨機能は維持）を行う。 |
+| 仕様リポタグ／Release | `v<major>.<minor>.<patch>`（例: `v0.1.0`, `v0.1.1`） | patch は誤字・明確化・翻訳・緊急セキュリティ停止のみを行い、**ワイヤー互換を変えない**。 |
 
-本リリースは **v0.1.0**: ワイヤー版 `0.1`、基準パス `/node/v0`。
+本リリースは **v0.1.0**（ワイヤー版 `0.1`、基準パス `/node/v0`）です。
 
-**プレリリース／開発ビルド.** 正式でないビルド・版は明確に区別 MUST（例: `0.1-alpha.1` / `0.1-draft`、`/node/unstable`、`experimental_features` でゲートした機能）。いつでも非互換に変更される可能性があります。正式リリースとして公開した時点から上記の厳格な規則が適用されます。
+**プレリリース／開発ビルド:** 正式版ではないビルドやバージョンは明確に区別しなければなりません（例: `0.1-alpha.1` / `0.1-draft`、`/node/unstable`、`experimental_features` によるゲート）。これらはいつでも非互換に変更され得ます。上記の厳格ルールは正式リリースとして公開された時点から適用されます。
 
-**ネゴシエーション.** `GET /.well-known/suzume-node` が `protocol_versions[]`・`transports[]`・`sig_algs[]`・`e2ee_suites[]`・`experimental_features{}`・`disabled[]` を広告します（§3）。Node は相互対応する最も高いプロトコル版を選択し、選んだ major が URL 基準パス `/node/v<major>` を決めます。相互対応版がない場合（または未対応の `Node-Protocol` 値・パス）は、Server は `supported_versions[]` を含む **`426 TRN105`** を返します。
+**ネゴシエーション:** `GET /.well-known/suzume-node` が `protocol_versions[]`・`transports[]`・`sig_algs[]`・`e2ee_suites[]`・`experimental_features{}`・`disabled[]` を広告します（§3）。Node は双方対応の最高バージョンを選択し、その major で URL 基準パス `/node/v{major}` が決まります。共通バージョンがない場合（または非対応の `Node-Protocol` 値/パスの場合）、Server は error オブジェクトに `supported_versions[]` を含めて **`426 TRN105`** を返します。
 
-**トランスポート更新と暗号アジリティ.** 意味論とトランスポート/暗号バインディングは分離します。互換トランスポート更新（HTTP/1.1 → HTTP/2 → HTTP/3 → HTTP/4）はプロトコル版数を**上げません**（`Alt-Svc` / `transports[]` で広告）。新しいバインディング・暗号スイートは minor で交渉して追加（`transports[]` / `sig_algs[]` / `e2ee_suites[]`）、旧いものは次の major でのみ削除します。
+**トランスポート進化と暗号アジリティ:** 意味論はトランスポート/暗号バインディングから分離されています。互換トランスポート更新（HTTP/1.1 → HTTP/2 → HTTP/3 → HTTP/4）ではプロトコル版数を上げません（`Alt-Svc` と `transports[]` で広告）。新しいバインディングや暗号スイートは minor ネゴシエーション（`transports[]`, `sig_algs[]`, `e2ee_suites[]`）で追加し、古いものの削除は次の major でのみ行います。
 
-**セキュリティ ＞ 互換性.** 緊急の脆弱性（コアプロトコル、または外部 RFC/暗号ライブラリ）は、`patch` リリースの `disabled[]` キルスイッチ＋公開セキュリティアドバイザリ（`SNP-SA-...`）で、影響する操作・スイートを**即時停止**できます。無効化された操作は既定拒否として `AUT205` を返します。無効化された E2EE スイートは交渉されず、本番利用は該当する `CRP3xx` で失敗します。履歴を書き換えたり識別子を再利用したりしてはなりません。
+**セキュリティ ＞ 互換性:** 緊急脆弱性（コア仕様または外部 RFC/暗号依存）がある場合、`patch` リリースの `disabled[]` キルスイッチと公開セキュリティアドバイザリ（`SNP-SA-...`）により、影響する操作やスイートを即時停止できます（MAY）。無効化された操作は `AUT205` で既定拒否され、無効化された E2EE スイートはネゴシエーション対象から外れ、本番使用は該当 `CRP3xx` で失敗します。履歴は書き換えず、識別子は再利用しません。
 
-**外部変更の広告は 2 箇所だけ.**
+**外部変更の広告（2 箇所のみ）:**
 - **接続前**: `GET /.well-known/suzume-node` に `protocol_versions[]`・`transports[]`・`sig_algs[]`・`e2ee_suites[]`・`experimental_features{}`・`disabled[]` を集約。
-- **接続後**: `heartbeat` 応答の `security_reload: true` / `protocol_reload: true` で、Node に再取得と機能・キルスイッチの再適用を促します（§6）。
+- **接続後**: `heartbeat` 応答の `security_reload: true` / `protocol_reload: true` で、discovery の再取得と機能・キルスイッチの再適用を指示（§6）。
 
-### 1.3 通信基盤
+### 1.3 通信基盤（Transport Baseline）
 
-- HTTPS **MUST**（`localhost` / `127.0.0.1` / `[::1]` 開発時のみHTTP可）。discovery 経由で `https://` → `http://` へダウングレードしてはならない。
-- HTTP/1.1 以上、基準パステンプレート `/node/v<major>` — 本リリースは **`/node/v0`**。
-- 未知のJSONフィールドは**無視 MUST**（厳格な `DisallowUnknownFields` 禁止）。
-- プロトコル版ヘッダー: `Node-Protocol: <major>.<minor>`（数字2要素のみ）— 本リリースは `Node-Protocol: 0.1`。
-- 日時は RFC 3339（UTC）、ハッシュは `sha256:<小文字16進>`、base64url はパディングなし（RFC 4648 §5）。
-- **署名は必須**（4章）。Bearer token は不使用。全実装は署名付き平文に対応必須。E2EE は任意（MAY）。
+- HTTPS **必須（MUST）**（開発時の `localhost` / `127.0.0.1` / `[::1]` のみ HTTP 可）。discovery メタデータから `https://` → `http://` へダウングレードしてはならない。
+- HTTP/1.1 以上。基準パステンプレートは `/node/v{major}` — 本リリースでは **`/node/v0`**。
+- 未知の JSON フィールドは Node / Server 双方で**無視必須（MUST）**（厳格な `DisallowUnknownFields` 禁止）。
+- プロトコルバージョンヘッダー: `Node-Protocol: <major>.<minor>`（数値 2 要素） — 本リリースは `Node-Protocol: 0.1`。
+- 日時は RFC 3339（UTC）。ハッシュは `sha256:<小文字16進>`。base64url はパディングなし（RFC 4648 §5）。
+- **署名は必須**（§4）。Bearer token は不使用。
+- 全実装は署名付き平文に対応必須（**MUST**）。Server / Node はそれぞれ独立に本番エンドポイントの平文を拒否可能（§5）。
+- E2EE 対応は任意（**MAY**）。双方がネゴシエーションで有効化した場合に使用する。
 
-### 1.4 文字コードの2層設計（Shift-JIS / CP932 等の無損失透過）
+### 1.4 文字コードの 2 層設計（Shift-JIS / CP932 等の無損失透過）
 
-RFC準拠を保ちつつ、**Shift-JIS（JIS X 0208）・CP932（Windows-31J）・EUC-JP・ISO-2022-JP・UTF-16LE 等の非UTF-8を内部で無損失のまま流せる設計**です。
+RFC 準拠を保ちつつ **Shift-JIS / CP932 / EUC-JP / ISO-2022-JP / UTF-16LE / 任意の非 UTF-8 文字コードを無損失で保持**するため:
 
-- **層A（制御・フレーミング）**: JSONキー、ID、HTTPヘッダー、RFC 8785（JCS）対象、RFC 9421署名ベース、HPKE AAD は ASCII / UTF-8 固定（BOM禁止）。
-- **層B（内部ペイロード）**:
-  - **厳密保持モード（既定）**: Server は**暗黙の文字コード変換・`U+FFFD` 置換・BOM付与/除去・改行変換をしてはならない（MUST NOT）**。
-  - **IANA文字コード名の厳密区別**: `shift_jis`（厳密な JIS X 0208）と `windows-31j`（CP932拡張：`～` / `－` / `―` / `\` の往復差異に注意）を区別します。`cp932` / `ms932` は `windows-31j` へのエイリアス。その他 `euc-jp`、`iso-2022-jp`、`iso-8859-1`、`utf-16le`、`utf-16be`、`utf-8`、`ascii`、`unknown`、`binary` を指定可。
-  - **UTF-8 自動変換（オプトイン）**: 文字コードを厳密に分けたくない場合は、`output_encoding: "utf-8"` 等を明示指定して自動変換を使ってください。
-  - **転送形式**: バイナリ口（`/content`・E2EE本文）は生バイト＋MIME `charset` パラメータ（例：`text/plain; charset=windows-31j`）。JSON内（`events` 等）は転送形式 `encoding`（`utf8` | `base64`）と内容文字コード `charset`・`charset_source`（`declared` | `os_default` | `detected` | `forced`）を分離します。
-  - **マルチバイト分割則**: 受信側は **`(job_id, stream)` ごとに `seq` 順で生バイトを結合してから**マルチバイト／状態付き文字コードをデコードすること（MUST）。
+- **層 A（制御・フレーミング — 厳密な ASCII / UTF-8）**: JSON キー、ID、HTTP ヘッダー、RFC 8785（JCS）正規化入力、RFC 9421 署名ベース、HPKE AAD。JSON フレーミングへの BOM 混入禁止。
+- **層 B（内部ペイロード・テキスト本文 — 無損失 / エンコーディング保持）**:
+  - **厳密保持モード（既定）**: Server は暗黙の文字コード変換・BOM 除去/付与・改行正規化・不正バイトの `U+FFFD` 置換をしてはならない（**MUST NOT**）。生バイト列を端から端まで保持する。
+  - **IANA 文字コード名の厳密区別**: 例として `shift_jis`（厳密な JIS X 0208）と `windows-31j`（Microsoft CP932 拡張。`～` U+301C/U+FF5E・`－` U+2212/U+FF0D・`―` U+2014/U+2015・`\`/`¥` などの往復差異に注意）を区別する。その他 `euc-jp`, `iso-2022-jp`, `iso-8859-1`, `utf-16le`, `utf-16be`, `utf-8`, `ascii`, `unknown`, `binary` が有効。正規 IANA 名は大文字小文字を区別せず、`cp932` / `ms932` は `windows-31j` へのエイリアス。
+  - **UTF-8 自動変換（オプトイン）**: 厳密な文字コード分離が不要な呼び出し元や Node は、`output_encoding: "utf-8"` を要求するか境界で明示変換できる（MAY）。UTF-8 変換は**表示層での選択**であり、ワイヤー上の強制変換ではない。
+  - **ワイヤー表現**: バイナリ口（`/content`・E2EE 本文）は生バイト列＋任意 MIME `charset` パラメータ（例: `text/plain; charset=windows-31j`）。JSON エンベロープ内（例: `events`）では `encoding: "utf8" | "base64"` に任意の `charset` および `charset_source`（`declared` | `os_default` | `detected` | `forced`）を併用する。
+  - **マルチバイト分割則**: 受信側は **`(job_id, stream)` ごとに `seq` 順で生バイト列を結合してから**マルチバイト/状態付き文字コード（`windows-31j`, `shift_jis`, `euc-jp`, `iso-2022-jp`, `utf-8`, `utf-16le`）をデコードしなければならない（**MUST**）。
 
-### 1.5 名前空間規則（`std.` / `dev.` / `x.` の 3 プレフィックス限定・中央レジストリ不要）
+### 1.5 命名規則・名前空間（`std.` / `dev.` / `x.`）
 
-| プレフィックス | 種別 | 規則 |
+**3 プレフィックスのみ — 中央レジストリでの名前割り当ては不要。**
+
+| プレフィックス | 種別 | ルール |
 | --- | --- | --- |
-| `std.<domain>.<action>` | 公式安定標準 | 厳格な互換規則。minor で非推奨化、次の major（またはセキュリティ停止）でのみ削除 |
-| `dev.<domain>.<action>` | 公式実験・開発者向け | **既定 OFF。本番/安定ビルドで有効にしてはならない（MUST NOT）**。minor 間で自由に追加・削除・変更可 |
-| `x.<reverse-domain>.<action>` | 第三者カスタム拡張 | 自己申告の逆ドメイン（例: `x.io.github.<user>.<action>`、`.dev` TLD は `x.dev.google.<action>` で `dev.*` と衝突ゼロ）。**中央レジストリでの名前割り当ては不要**。任意のカタログ掲載のみ（例: `SuzumeMCP/plugins`） |
+| `std.<domain>.<action>` | 公式安定標準 | 厳格な互換性ルール。minor で非推奨化し、次の major でのみ削除（またはセキュリティキルスイッチで停止）。 |
+| `dev.<domain>.<action>` | 公式実験用／開発者専用 | **既定 OFF。本番／安定ビルドで有効化してはならない（MUST NOT）。** minor 間で自由に追加・変更・削除可。 |
+| `x.<reverse-domain>.<action>` | 第三者カスタム拡張 | 自己申告の逆ドメイン名（例: `x.io.github.<user>.<action>`、`.dev` TLD なら `x.dev.google.<action>` で `dev.*` と衝突なし）。**中央割り当て不要**（任意で `SuzumeMCP/plugins` 等に掲載）。 |
 
-- **`x.local.*` はローカルテスト専用**（公開配布禁止）。
-- 文字規則: 小文字 `[a-z0-9._-]` のみ、空セグメント（`..`）禁止、最大 128 文字、`x.` は 3 セグメント以上必須。
-- 同じ 3 プレフィックス規則（＋文字規則）を次にも適用します:
-  - 操作名（`manifest.operations[]` とジョブの `operation`）
-  - `exclusive` ロックグループ名（v0.1 の標準グループ: `std.desktop.session`、`std.kvm.power`）
-  - `result.usage` のカスタムキー（予約コアキーは `unit` / `input` / `output`、それ以外の追加キーは `std.*` / `dev.*` / `x.*`）
-  - `experimental_features` のキー（通常は `dev.<domain>.<action>`、第三者は `x.<reverse-domain>.<action>`、値は boolean）
+- **`x.local.*` はローカルテスト専用**で、公開配布してはならない（MUST NOT）。
+- 文字制約: 小文字 `[a-z0-9._-]` のみ、空セグメント（`..`）禁止、全長 128 文字以内、`x.` 名はドット区切りで 3 セグメント以上。
+- 同じ 3 プレフィックス規則が以下に適用される:
+  - `manifest.operations[]` の操作名およびジョブの `operation` フィールド;
+  - `exclusive` ロックグループ名（v0.1 標準グループ: `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`）;
+  - `result.usage` オープンオブジェクトのカスタムキー（予約コアキーは `unit`, `input`, `output`。追加キーは `std.*` / `dev.*` / `x.*` 必須）;
+  - `experimental_features` のキー（通常 `dev.<domain>.<action>`、第三者フラグは `x.<reverse-domain>.<action>`）。値は boolean。
 
-### 1.6 操作ライフサイクル（`dev` → `std` → 非推奨 → 削除）
+### 1.6 操作ライフサイクル: `dev` → `std` → 非推奨 → 削除
 
-1. **`dev.*` へ**: Issue/PR に目的・I/O スキーマ・リスクレベル・エラーコードを記載。既定 OFF、本番/安定ビルドで有効化禁止。
-2. **`dev.*` → `std.*` 昇格**: (a) 実際の Server+Node のエンドツーエンド動作ペアが 1 組以上（モックのみ不可）、(b) スキーマ・認証・エラー・セキュリティのレビュー完了と破壊的変更の停止、(c) minor バンプで出荷（`dev.*` との一時共存は任意）。
-3. **`std.*` 非推奨化**: minor で可能（機能は生かしたまま）。理由と移行経路（または明示的な「なし」）が必要で、仕様・応答・ドキュメントで告知。機械可読: `status: "deprecated"` ＋ `deprecated_since`。
-4. **`std.*` 削除**: 次の major（`/node/v1` 等）でのみ — **ただし** 修正不能な重大なセキュリティ脆弱性は、`AUT205` の即時既定拒否＋公開セキュリティアドバイザリ（`SNP-SA-...`）で対応。履歴の無言書き換え・識別子の再利用は禁止。
+1. **`dev.*` 入り**: Issue/PR で目的・I/O スキーマ・リスク区分・エラーコードを明示。既定 OFF、本番ビルドで有効化禁止。
+2. **`dev.*` → `std.*` 昇格**: (a) モックではなく実 Server+Node の E2E ペアが 1 組以上動作、(b) スキーマ/認証/エラー/セキュリティをレビューし破壊的変更が停止、(c) minor バンプで出荷（一時的に `dev.*` と併存可）。
+3. **`std.*` 非推奨化**: minor で許可（機能は存続）。理由と移行手順（または「なし」の明記）を仕様・応答・ドキュメントで告知。機械可読表現は `status: "deprecated"` + `deprecated_since`。
+4. **`std.*` 削除**: 次の major（`/node/v1` 等）でのみ実施 — **例外**は重大かつ修正不能なセキュリティ脆弱性で、`AUT205` の即時既定拒否と公開アドバイザリ（`SNP-SA-...`）で対応。履歴の無断書き換えや識別子の再利用は行わない。
 
 ## 2. エンドポイント一覧
 
-「準備」は E2EE 必須時でも署名付き平文で通信可。「本番」は E2EE 成立時に本文を暗号化します。下記パスは版付き基準パス **`/node/v<major>`**（本リリースは **`/node/v0`**）からの相対です。
+`準備`（Setup）は E2EE ポリシーが `require` でも署名付き平文を許可します。`本番`（Production）は E2EE モードが `e2ee` のときにリクエスト/応答本文を暗号化します。
+
+下記パスはすべて基準パス **`/node/v{major}`**（本リリースは **`/node/v0`**）相対です。
 
 | メソッドとパス | 区分 | 役割 |
 | --- | --- | --- |
-| `GET /.well-known/suzume-node` | 準備（署名なし） | 接続情報・ネゴシエーション・上限値 |
-| `POST /node/v0/pair` | 準備（Req署名なし） | ペアリング開始（commitment） |
-| `POST /node/v0/pair/{id}/reveal` | 準備 | Node鍵の開示 |
-| `GET /node/v0/pair/{id}` | 準備 | 承認結果（`node_key` 署名必須） |
-| `GET/PUT /node/v0/keys` | 準備 | 署名鍵の確認・交換 |
-| `GET/PUT /node/v0/e2ee` | 準備 | E2EEネゴシエーション |
+| `GET /.well-known/suzume-node` | 準備（署名なし） | discovery メタデータ、ネゴシエーション、上限値 |
+| `POST /node/v0/pair` | 準備（Req 署名なし） | ペアリング開始（commitment） |
+| `POST /node/v0/pair/{id}/reveal` | 準備 | Node 鍵の開示 |
+| `GET /node/v0/pair/{id}` | 準備 | 承認結果の取得（`node_key` 署名必須） |
+| `GET/PUT /node/v0/keys` | 準備 | サーバー鍵確認・鍵ローテーション |
+| `GET/PUT /node/v0/e2ee` | 準備 | E2EE 対応・ポリシー・鍵のネゴシエーション |
 | `POST /node/v0/ping` | 準備 | 疎通・時計ずれ確認 |
 | `POST /node/v0/heartbeat` | 本番 | 生存確認・状態・設定 |
-| `PUT /node/v0/manifest` | 本番 | 操作・マウント・target・doc申告 |
-| `GET /node/v0/jobs` | 本番 | ジョブ・キャンセル取得 |
-| `POST /node/v0/jobs/{id}/ack` | 本番 | 引き受け / 拒否 |
+| `PUT /node/v0/manifest` | 本番 | 操作・マウント・target・doc の申告 |
+| `GET /node/v0/jobs` | 本番 | ジョブ・キャンセルの取得 |
+| `POST /node/v0/jobs/{id}/ack` | 本番 | ジョブの引き受け／拒否 |
 | `POST /node/v0/jobs/{id}/events` | 本番 | 出力ストリーム・進捗 |
-| `POST /node/v0/jobs/{id}/result` | 本番 | 最終結果・任意 `usage` |
-| `HEAD/PUT/GET /node/v0/jobs/{id}/content` | 本番 | 分割バイナリ転送 |
+| `POST /node/v0/jobs/{id}/result` | 本番 | 最終ジョブ結果 |
+| `HEAD/PUT/GET /node/v0/jobs/{id}/content` | 本番 | 分割生バイナリ転送 |
 | `POST /node/v0/jobs/{id}/live` | 本番 | ライブ画面フレーム送信 |
-| `POST /node/v0/requests` | 本番 | 承認・入力の依頼 |
+| `POST /node/v0/requests` | 本番 | 人の承認・入力依頼 |
 | `GET/DELETE /node/v0/requests/{id}` | 本番 | 返事の取得・取り下げ |
 | `POST /node/v0/events` | 本番 | ジョブ外通知 |
-| `/node/v0/streams` | 予約 | 音声・映像（WebRTC等・v0.1以降） |
+| `/node/v0/streams` | 予約 | 音声・映像ストリーム（v0.1 以降、WebRTC 等） |
 
-WebSocket トランスポートと汎用 `io` チャネルは **v0.1 以降に予約**。
+WebSocket トランスポートと汎用 `io` チャンネルは **v0.1 以降へ予約**です。
 
-## 3. 接続・ペアリング・鍵管理
+## 3. Discovery・ペアリング・鍵管理
 
-- 鍵は ECDSA P-256（JWK形式、`keyid` は RFC 7638 thumbprint）。秘密鍵は端末外へ出ません。
-- 状態遷移：`committed → revealed → approved | denied | expired | discarded`。
+フロー: `discovery → pair → reveal → 人がコード確認・承認 → e2ee → heartbeat & manifest → jobs`。
+鍵は ECDSA P-256（公開鍵は JWK、`keyid` は RFC 7638 thumbprint）。秘密鍵は所有者の外に出しません。
+
+ペアリング状態遷移: `committed → revealed → approved | denied | expired | discarded`。
 
 ### GET /.well-known/suzume-node
 
@@ -141,121 +149,407 @@ WebSocket トランスポートと汎用 `io` チャネルは **v0.1 以降に�
 }
 ```
 
-- `protocol_versions[]`: この Server が提示するワイヤー版（`<major>.<minor>`）。Node が相互対応の最高版を選び、major で `/node/v<major>` が決まる。対応なし・未対応 `Node-Protocol` 値/パスは `supported_versions[]` 付きの **`426 TRN105`**。
-- `transports[]`: 対応トランスポート（`http/1.1` 必須、`h2` / `h3` はプロトコル版を上げない互換アップグレードで `Alt-Svc` でも広告）。
-- `sig_algs[]`: 署名アルゴリズム（v0.1: `ecdsa-p256-sha256`）。
-- `e2ee_suites[]`: HPKE スイート ID（v0.1: `hpke-base-p256-hkdf-sha256-aes-256-gcm`）。
-- `experimental_features{}`: 機能フラグ名（3プレフィックス規則、通常 `dev.<domain>.<action>`）→ boolean、既定 OFF。
-- `disabled[]`: ピンポイント停止スイッチ。エントリは [`protocol.json`](protocol.json) の `disabled_entry_schema` に従う（§13）。無効化された操作は既定拒否で `AUT205`。
-- `pairing` は `approval` または `closed`。`closed` のとき `POST /pair` は `403 AUT205`。
+- `protocol_versions[]`: Server が提供するワイヤー版（`<major>.<minor>`）の配列（例: `["0.1"]`、複数 major 提供時は `["0.1", "1.0"]`）。Node は双方対応の最高版を選び、その major で `/node/v{major}` が決まる。一致なし／非対応は **`426 TRN105`**（`supported_versions[]` 付き）。
+- `transports[]`: 対応トランスポート。`http/1.1` は必須、`h2` / `h3` は互換アップグレード（`Alt-Svc` でも広告、版数は上げない）。
+- `sig_algs[]`: 受け入れる HTTP メッセージ署名アルゴリズム（v0.1: `ecdsa-p256-sha256`）。
+- `e2ee_suites[]`: 受け入れる HPKE スイート識別子（v0.1: `hpke-base-p256-hkdf-sha256-aes-256-gcm`）。
+- `experimental_features{}`: 機能フラグ名（3 プレフィックス規則、通常 `dev.<domain>.<action>`）→ boolean のマップ。既定 OFF。
+- `disabled[]`: ピンポイント停止リスト。エントリ形式は [`protocol.json`](protocol.json) の `disabled_entry_schema`（§13）。無効化操作は `AUT205` で既定拒否。
+- `pairing` は `approval` または `closed`。`closed` 時の `POST /pair` は `403 AUT205`。
 
 ### POST /node/v0/pair
 
-Node は commitment のみ送信（`node_commit` = JCS(`{"node_key":...,"node_nonce":...}`) の SHA-256、パディングなし base64url）。`node_nonce` は 32 バイト乱数。任意の `host` / `tags` は管理 UI のグルーピング用。
+Node は commitment のみ送信する（`node_commit` ＝ RFC 8785 JCS `{"node_key":...,"node_nonce":...}` の SHA-256、パディングなし base64url）。`node_nonce` は 32 バイト乱数（パディングなし base64url）。任意の `host` と `tags` は管理 UI でのグループ化に使う。
+
+```json
+{
+  "name": "desk-pc",
+  "platform": "windows/amd64",
+  "software": "suzume-node/0.1.0",
+  "protocol_versions": ["0.1"],
+  "host": "workstation-1",
+  "tags": ["office"],
+  "node_commit": "..."
+}
+```
+
+`201`（Server が署名。`server_nonce` は 32 バイト乱数、パディングなし base64url）:
+
+```json
+{
+  "pairing_id": "p_...",
+  "server_key": {"kty": "EC", "crv": "P-256", "x": "...", "y": "..."},
+  "server_nonce": "...",
+  "expires_in": 600
+}
+```
 
 ### POST /node/v0/pair/{id}/reveal
 
-Node が新しい `node_key` で署名。Server は署名と `node_commit` を検証して `204`。不一致は即破棄（以後のアクセスは `AUT206`）。
+Node は新しい `node_key` で署名する。Server は署名と `node_commit` を検証し、`204` を返す。不一致時はペアリングを破棄する（以後 `AUT206`）。
 
-### 確認コード
+```json
+{
+  "node_key": {"kty": "EC", "crv": "P-256", "x": "...", "y": "..."},
+  "node_nonce": "..."
+}
+```
 
-JCS(`{pairing_id, node_key, node_nonce, server_key, server_nonce}`) の SHA-256 先頭40ビットを **Crockford Base32** 8文字（`XXXX-XXXX`、`I/L/O/U` 除外、`0/1` あり、入力時は `I/L→1`, `O→0` で正規化）。Node と Server が独立に計算・表示し、**人の目視一致でのみ承認（MUST）**。
+### 確認コード（Confirmation Code）
 
-**不一致ロックアウト（MUST）**: Server は `pairing_id` ごとに確認コードの不一致回数を数え、**3 回目の不一致で即座に `discarded`** へ遷移させます。以後その `pairing_id` へのアクセスは **`410 AUT206`**。
+RFC 8785 JCS `{pairing_id, node_key, node_nonce, server_key, server_nonce}` の SHA-256 を計算し、先頭 40 ビットを **Crockford Base32**（8 文字、`XXXX-XXXX` 形式。`I`/`L`/`O`/`U` を除外、`0`/`1` あり、入力時は `I`/`L→1`, `O→0` に正規化）で符号化する。Node と Server の双方が独立に計算・表示し、**人の目視による完全一致でのみ承認を許可する（MUST）**。
+
+**不一致ロックアウト（MUST）**: Server は `pairing_id` ごとに確認コードの不一致回数をカウントする。**3 回不一致**となった時点で即座に `discarded` へ遷移し、以降のアクセスはすべて **`410 AUT206`** を返す。
 
 ### GET /node/v0/pair/{id}?wait=30
 
-**`node_key` 署名必須**（`reveal` 後有効）。`status`: `pending` | `approved` | `denied` | `expired`。承認後、Node は `server_key` を固定し、Server は `node_id` と `node_key` thumbprint を恒久紐付け。
+**`node_key` での署名必須（MUST）**（`reveal` 後のみ有効）。
+
+```json
+{"status": "approved", "node_id": "n_..."}
+```
+
+`status`: `pending` | `approved` | `denied` | `expired`。承認時、Node は `server_key` を固定（pin）し、Server は `node_key` の thumbprint を `node_id` に恒久紐付けする。
 
 ### GET/PUT /node/v0/keys
 
-- `GET`: `{"server_key": ..., "next_server_key": null}`（現行 `server_key` 署名）。ローテーション時は切替前に `next_server_key` を配布。
-- `PUT`: `{"node_key": ...}`。旧鍵（`sig1`）と新鍵（`sig2`）の二重署名必須。同一鍵・他Node登録済み鍵は `409 TRN107`。成功は `204`。管理者はいつでも Node を失効可能。
+- `GET`: `{"server_key": ..., "next_server_key": null}`（現行 `server_key` で署名）。サーバー鍵ローテーション中は切替前に `next_server_key` を配布する。
+- `PUT`: `{"node_key": ...}`。旧鍵（`sig1`）と新鍵（`sig2`）の**二重署名必須（MUST）**。同一鍵や他 `node_id` に紐付け済みの鍵は拒否（`409 TRN107`）。成功時は `204`。管理者はいつでも任意の Node を失効可能。
 
 ### いたずら対策（MUST）
 
-- IP・全体レート制限、承認待ち上限（既定 `128`）、期限切れ自動削除、署名前本文 **4 KiB** 上限、`name` は **64 UTF-8文字（ルーン）**以内・制御文字禁止。
+- IP ごと・全体のレート制限、承認待ちキュー上限（サーバー設定可、既定 `128`）、期限切れの自動削除。
+- 署名前リクエスト本文上限: **4 KiB**。
+- `name`: 最大 **64 UTF-8 ルーン（文字）**、制御文字禁止。
 
-## 4. 署名（RFC 9421 / RFC 9530）
+## 4. HTTP メッセージ署名
 
-- アルゴリズムは `ecdsa-p256-sha256`、署名形式は **raw 64バイト `r || s` のみ**（ASN.1 DER 拒否）。
-- 署名対象（存在するもの）:
-  - リクエスト：`@method` `@authority` `@path` `@query` `content-digest` `content-type` `content-range` `node-range` `range` `node-protocol` `node-e2ee` `node-frame-seq` `node-frame-meta`
-  - 応答：`@status` `content-digest` `content-type` `content-range` `retry-after` `location` `node-protocol` `node-e2ee` `node-range` `node-offset` `"signature";req;key="sig1"`
-- `created` 許容ずれ **±60秒**（超過は `401 AUT204`＋`server_time`。NodeはOS時計を変更せずメモリ内オフセット補正して1回再試行可）。
-- `nonce` は16バイト以上（最大128文字）、`keyid` ごとに最低180秒間一意性を保持。
-- 空本文も `Content-Digest: sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:` を付与 — **ただし `204 No Content` を除く**。
-- **`204 No Content` と `Content-Digest`**: プロキシが削除することがあるため、`204` 応答の `Content-Digest` は**任意（OPTIONAL）**。存在しない場合は `@status` と `"signature";req;key="sig1"`（元リクエストの署名）の検証で十分。存在する場合は必ず検証すること。
-- `Content-Encoding` 不使用、`Cache-Control: no-transform` 必須。リバースプロキシは `Host`（`@authority`）を保持すること。
-- 署名なし応答は信頼せず、ジッター付き指数バックオフ（最大60秒）で再試行。
+**RFC 9421**（HTTP Message Signatures）と **RFC 9530**（`Content-Digest`）を使用。アルゴリズムは `ecdsa-p256-sha256`、署名形式は **raw 64 バイト `r || s`** のみ（ASN.1 DER 拒否）。署名なしの discovery と `POST /pair` リクエストを除き、全リクエスト・応答への署名が**必須（MUST）**。
 
-## 5. E2EE（HPKE RFC 9180 base mode）
+| 方向 | 署名対象コンポーネント（存在するもの） |
+| --- | --- |
+| リクエスト | `@method` `@authority` `@path` `@query` `content-digest` `content-type` `content-range` `node-range` `range` `node-protocol` `node-e2ee` `node-frame-seq` `node-frame-meta` |
+| 応答 | `@status` `content-digest` `content-type` `content-range` `retry-after` `location` `node-protocol` `node-e2ee` `node-range` `node-offset` `"signature";req;key="sig1"` |
 
-- スイート ID: `hpke-base-p256-hkdf-sha256-aes-256-gcm` = `DHKEM(P-256, HKDF-SHA256)` (`0x0010`) / `HKDF-SHA256` (`0x0001`) / `AES-256-GCM` (`0x0002`)。`info`: `suzume-node-e2ee-v1`。
-- 最小本文長 **81バイト**（`enc` 65B＋GCMタグ 16B）。未満は `400 CRP303`。
-- `PUT /node/v0/e2ee` はネゴシエーション自体は **HTTP `200`** で `mode: "e2ee" | "plaintext" | "blocked"` を返す。本番エンドポイントでの不適合は HTTP **`403 CRP301`**（平文拒否）または **`501 CRP302`**（非対応）。`disabled[]` で無効化されたスイートは交渉されない。
-- `Node-E2EE: kid="...", type="<元MIME; 任意charset=...>"`。
-  - **`kid` は受信者の `e2ee_key` の RFC 7638 thumbprint であり、署名鍵の thumbprint ではない。**
-- **AAD**（ASCII/UTF-8、LF区切り、末尾LFなし、存在しない値は空文字列）:
-  - **リクエスト**：`method`, `@authority`, `path+query`, `sig keyid`, `nonce`, `node-e2ee`, `node-range`（なければ空）, `content-range`（なければ空）
-  - **応答**：`status`, `method`, `path+query`, `server keyid`, `original request nonce`, `node-e2ee`, `node-range`（応答 `Node-Range` ヘッダー値、なければ空）
-- 暗号化してから署名。空本文（`GET`, `204`）は暗号化しない。
-- 鍵交換時は直前の `e2ee_key` を短時間復号専用で保持推奨。猶予外は `409 CRP304`（`PUT /node/v0/e2ee` を再実行）。
-- `chunk_max_bytes` / `frame_max_bytes` は**暗号化前の平文サイズ上限**。
+```
+Signature-Input: sig1=("@method" "@authority" "@path" "@query" "content-digest" "node-protocol");created=1798513200;nonce="...";keyid="...";alg="ecdsa-p256-sha256";tag="suzume-node"
+Signature: sig1=:...:
+```
 
-## 6. Ping / Heartbeat と主要上限値
+- `created`: 許容ずれ `±60 秒`。超過時は error に `server_time` を含めて `401 AUT204`（`CLOCK_SKEW`）。Node は**メモリ内時計オフセット**を計算（OS 時計は変更しない）し、`AUT204` 応答自体のずれは例外として 1 回再試行してよい。
+- `nonce`: 16 バイト以上の乱数（パディングなし base64url、最大 128 文字）。`keyid` ごとにリプレイウィンドウ（最低 180 秒保持、上限付き破棄）内で一意。
+- `@authority`: 設定済み `base_url` の authority と一致必須（リバースプロキシ／トンネルで `Host` を保持する）。
+- `@query`: クエリ文字列がある場合は常に含める（空の場合は送信側の `Signature-Input` で一貫して省略）。
+- 空本文でも `Content-Digest: sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:` を付与必須 — **`204 No Content` を除く**。
+- **`204 No Content` と `Content-Digest`**: プロキシが削除し得るため、`204` 応答での `Content-Digest` は**任意（OPTIONAL）**。ない場合は `@status` と `"signature";req;key="sig1"`（元リクエスト署名）の検証で十分。ある場合は必ず検証する。
+- `Content-Encoding` 不使用。常に `Cache-Control: no-transform` を付与。
+- Node は署名なし応答を拒否必須（プロキシの `502` 等は一時通信障害としてジッター付き指数バックオフ最大 `60 秒` で再試行）。
 
-- `heartbeat_sec`: 既定 `15秒`、`poll_wait_sec`: 既定 `30秒`（クライアントHTTPタイムアウト `45秒`）、`offline_stop_sec`: 既定 `45秒`（`3 × 15秒`）。
-- `stopped` は Node/Server の論理OR。Node側停止を Server は解除不可。停止中・`offline_stop_sec` 超過時は制御系を停止必須。
-- `json_max_bytes`: `1 MiB` / `content_max_bytes`: `1 GiB` / `chunk_max_bytes`: `8 MiB` / `frame_max_bytes`: `8 MiB`（`/live` 用）。
-- **再接続後の広告フラグ**: heartbeat 応答の `security_reload: true` は `disabled[]`・セキュリティ勧告の変更（Node は `/.well-known/suzume-node` と署名バンドルを再取得し、停止操作の既定拒否 `AUT205` と信頼情報を再適用）、`protocol_reload: true` は対応版・トランスポート・署名アルゴリズム・E2EEスイート・実験機能の変更（再取得・再交渉）を示します。既定はどちらも `false`。
-- `std.node.ping` は Server→Node の生存確認ジョブ。
+## 5. エンドツーエンド暗号化（E2EE）
 
-## 7. manifest（操作・マウント・target・隔離doc）
+Node と Server 間のペイロードを暗号化します（Server は復号可能。AI / Admin 区間は対象外）。
 
-- `operations[]` に加え、`mounts[]`（`{mount, path_style, case_sensitive, access, allowed_mime, backend}`）、任意の `targets[]`（ブリッジ配下の子機器）、任意の `docs[]` を申告。
-- 名前は 3 プレフィックス限定（`std.` 公式安定 / `dev.` 公式実験・既定OFF / `x.` 第三者逆ドメイン）。小文字 `[a-z0-9._-]`、空セグメント禁止、128文字以内、`x.` は3セグメント以上（§1.5）。
-- **隔離 `node_docs` と再承認**: Node 供給の文書は Server の隔離 `node_docs` 表に保存し、人が明示承認するまで `guides` / `briefing` に混入させてはならない（MUST）。`docs[]` の各エントリは内容ハッシュ `hash`（UTF-8 内容バイトの SHA-256）を持ち、Server は `(doc id, hash)` で承認を管理。**内容が変わると（ハッシュ変更で）状態は `pending` に戻り**、人が再承認するまで隔離されます。
-- 権限・保護パス・パス大小文字比較は `path_style` と `case_sensitive` に従いネイティブ実パスで判定。
-- `exclusive` ロックは 3 プレフィックス規則。v0.1 標準グループは `std.desktop.session` と `std.kvm.power`（`target_id` がある場合は target 単位）。完了・キャンセル・オフラインで即時解放、無操作 **30秒**（実行中 `events` / `heartbeat` で延長）で自動解放。競合は `409 JOB503`。
+### ポリシー
+
+| 値 | 意味 |
+| --- | --- |
+| `off` | 無効（非対応ピアが指定可能な唯一の値） |
+| `prefer` | 相手も対応／有効なら E2EE、そうでなければ署名付き平文 |
+| `require` | 本番エンドポイントで平文を拒否（ダウングレード禁止 **MUST NOT**） |
+
+| 組み合わせ | 結果 |
+| --- | --- |
+| `require` × 非対応 | ブロック（本番で `CRP302`、HTTP `501`） |
+| `require` × `off` | ブロック（本番で `CRP301`、HTTP `403`） |
+| `require` × `prefer` / `require` | `e2ee` |
+| `prefer` × `prefer` | `e2ee` |
+| その他 | `plaintext` |
+
+### GET/PUT /node/v0/e2ee
+
+非対応実装を含む全実装が**公開必須（MUST）**。Node は起動時および `heartbeat` で `e2ee_recheck: true` を受けたときに `PUT` を呼ぶ。
+
+リクエスト:
+
+```json
+{"supported": true, "policy": "require", "e2ee_key": {"kty": "EC", "crv": "P-256", "x": "...", "y": "..."}}
+```
+
+応答（ネゴシエーション自体が有効なら**常に HTTP `200`**。`mode: "blocked"` は `error` コードを含み本番ジョブを停止。本番エンドポイント側は HTTP `403 CRP301` / `501 CRP302` を強制）:
+
+```json
+{
+  "server": {"supported": true, "policy": "prefer", "e2ee_key": {"kty": "EC", "crv": "P-256", "x": "...", "y": "..."}},
+  "mode": "e2ee",
+  "error": null
+}
+```
+
+非対応ピアは `{"supported": false, "policy": "off"}` を送る。Node はジョブ実行前にローカルで `server.policy` と `mode` を自身のポリシーと照合必須（**MUST**）。`e2ee_key` は署名鍵とは別であり、ペアリング確認コードには含めない。`disabled[]` で停止されたスイートはネゴシエーションされない。
+
+### HPKE 構造
+
+- **HPKE（RFC 9180）base mode**: スイート識別子 `hpke-base-p256-hkdf-sha256-aes-256-gcm` ＝ `DHKEM(P-256, HKDF-SHA256)`（`0x0010`）/ `HKDF-SHA256`（`0x0001`）/ `AES-256-GCM`（`0x0002`）。
+- HTTP 本文ごとに新規コンテキスト。`info`: `suzume-node-e2ee-v1`。
+- ワイヤー本文: `enc`（65 バイト非圧縮 P-256）＋暗号文。**81 バイト未満**（65 `enc` + 16 タグ）は即時拒否（`400 CRP303`）。
+- `Content-Type: application/suzume-node-e2ee`。
+- `Node-E2EE: kid="<受信者 keyid>", type="<元 MIME; 任意 charset=...>"`（RFC 9651 文字列エスケープ）。
+  - **`kid` は受信者の `e2ee_key` の RFC 7638 thumbprint — 署名鍵ではない。**
+- **AAD**（ASCII/UTF-8、LF `0x0A` 区切り、末尾 LF なし。未指定値は空文字）:
+  - **リクエスト**: `method`, `@authority`, `path+query`, `sig keyid`, `nonce`, `node-e2ee`, `node-range`（なければ空）, `content-range`（なければ空）。
+  - **応答**: `status`, `method`, `path+query`, `server keyid`, `original request nonce`, `node-e2ee`, `node-range`（応答の `Node-Range` 値。なければ空）。
+- **暗号化してから署名する。** 空本文（`GET`, `204`）は暗号化しない。
+- 鍵ローテーション: 進行中リクエスト復号のため直前の `e2ee_key` を短時間保持推奨。猶予外の古い `kid` は `409 CRP304`（`PUT /node/v0/e2ee` を誘発）。
+- サイズ上限（`chunk_max_bytes`, `frame_max_bytes`）は +81 バイトの HPKE オーバーヘッド前の**平文サイズ**に適用。
+
+## 6. Ping/Pong & Heartbeat
+
+### POST /node/v0/ping
+
+リクエスト `{"nonce": "abc"}` → 応答 `{"nonce": "abc", "server_time": "2026-12-29T03:00:00Z"}`。
+
+### POST /node/v0/heartbeat
+
+既定間隔 `15s`、`45s` でオフライン判定（`offline_stop_sec = 3 × heartbeat_sec`）。
+
+```json
+{
+  "stopped": false,
+  "manifest_hash": "sha256:...",
+  "running_jobs": ["j_1"],
+  "metrics": {"cpu_percent": 12.5, "mem_used": 4200000000, "mem_total": 17000000000}
+}
+```
+
+```json
+{
+  "stopped": false,
+  "manifest_required": false,
+  "server_time": "2026-12-29T03:00:00Z",
+  "e2ee_recheck": false,
+  "security_reload": false,
+  "protocol_reload": false,
+  "settings": {"heartbeat_sec": 15, "poll_wait_sec": 30, "offline_stop_sec": 45}
+}
+```
+
+- `stopped` は Node 側と Server 側の論理 OR。Server は Node ローカル停止を解除できない。
+- 停止中は新規ジョブを開始してはならない（**MUST**）。
+- `offline_stop_sec` 超過で通信途絶時、デスクトップ／ハードウェア制御操作を停止必須（**MUST**）。
+- クライアント HTTP poll タイムアウトは `poll_wait_sec` より長くする（例: `poll_wait_sec + 15s = 45s`）。
+- **`security_reload: true`**: `disabled[]` やアドバイザリ更新。Node は `GET /.well-known/suzume-node`（および署名済みバンドル）を再取得し、キルスイッチと信頼情報を再適用必須（**MUST**）。
+- **`protocol_reload: true`**: 広告バージョン・トランスポート・署名アルゴリズム・E2EE スイート・実験機能の更新。Node は discovery を再取得して必要に応じて再ネゴシエーション必須（**MUST**）。両フラグとも既定 `false`。
+
+Server から Node への能動疎通確認はジョブ操作 `std.node.ping` を使う。
+
+## 7. Manifest（操作・マウント・target・隔離 doc）
+
+### PUT /node/v0/manifest
+
+manifest 全体をアトミックに置換する。`manifest_hash` は RFC 8785 JCS 正規化後の SHA-256。
+
+```json
+{
+  "targets": [
+    {"id": "esp32-lab-1", "title": "Lab Sensor", "tags": ["mcu", "ble"]}
+  ],
+  "mounts": [
+    {
+      "mount": "/c",
+      "path_style": "windows",
+      "case_sensitive": false,
+      "access": "rw",
+      "allowed_mime": ["*/*"],
+      "backend": "local"
+    }
+  ],
+  "operations": [
+    {
+      "name": "std.fs.read",
+      "title": "Read file",
+      "description": "Returns file content via /content.",
+      "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+      "output_schema": {"type": "object"},
+      "risk": "read",
+      "resources": [{"arg": "path", "type": "path"}],
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": true
+    }
+  ],
+  "docs": [
+    {"id": "overview", "title": "Node Usage", "format": "markdown", "content": "...", "hash": "sha256:..."}
+  ]
+}
+```
+
+応答:
+
+```json
+{
+  "manifest_hash": "sha256:...",
+  "operations": [{"name": "std.fs.read", "hash": "sha256:...", "status": "approved"}],
+  "docs": [{"id": "overview", "hash": "sha256:...", "status": "approved"}]
+}
+```
+
+- `status`: `approved` | `pending` | `rejected`。未承認操作は実行されない。操作定義が変わると `pending` に戻る。
+- `risk`: `read` | `write` | `destructive`（参考値。認可は Server が握る）。
+- **命名**: 3 プレフィックスのみ（`std.` / `dev.` / `x.`）。§1.5 参照。
+- **`mounts[]`**: 統一 POSIX マッピングと `std.fs.*` の `path_mode` 契約に必要。認可・大小文字比較は `path_style` と `case_sensitive` に従いネイティブ実パスで実行必須（**MUST**）。
+- **`targets[]`**（任意）: 別プロトコル層を増やさず配下の論理子機器（マイコン等）を申告。
+- **`docs[]`**（任意）: Server は人の明示承認まで Node 提供文書を隔離された `node_docs` ストアに格納必須（**MUST**、`guides` / `briefing` へ混入させない）。
+  - 各 doc は UTF-8 本文の `hash`（`sha256`）を持つ。Server は検証・再計算し、承認を `(doc id, hash)` 単位で管理する。
+  - **内容が 1 文字でも変わったら `pending` に戻り、人の再承認まで再隔離される。**
+- **`exclusive`**: 同じ `exclusive` ロックグループを持つ操作は同時 1 セッションのみ。v0.1 標準グループは `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`（`target_id` がある場合は target スコープ）。完了・キャンセル・オフラインで即時解放、無操作 **30 秒**（実行中の `events`/`heartbeat` で延長）で解放。競合は `409 JOB503`。
 
 ### `std.fs.*` のパス契約（`path_mode`）
 
-- **`path_mode: "posix"`（既定）**: Server は統一 POSIX 仮想ツリー（`/nodes/<node_id>/...`）から `/nodes/<node_id>/` を剥がし、マウント（`mount`、例 `/c`）に対応づけて `{"path_mode": "posix", "mount": "/c", "path": "Users/me/report.txt"}` を Node に渡します。**Node が実パスへ解決**（Windows ドライブ/UNC/`\\?\Volume{...}`、POSIX、Android/iOS の内部仮想ルート `/photos`・`/media`・`/files`、カスタムバックエンド）。`std.fs.*` 対応のカスタムバックエンドはこの POSIX 変換を **Node 側で**実装します。
-- **`path_mode: "native"`**（`node_id` 明示）: Server は正規化しないパススルー。Node が解決・曖昧/相対パスの拒否（**`OPS701`**）・symlink/保護パス検査を担当。Android/iOS の内部仮想ルートは Node 内で有効のまま。検証不能なカスタムネイティブパスは、ガードレールを黙って迂回させず Node が安全に処理または拒否します。
-- POSIX 変換は表示・入力の皮のみ。権限判定・保護パス・実パス照合は必ず解決後のネイティブ実パスに対して実行（MUST）。
+`std.fs.*` の引数は `{ path_mode, mount?, path }` を取る:
 
-## 8. ジョブ・イベント・結果
+- **`path_mode: "posix"`（既定）**: Server は統一 POSIX 仮想ツリー（`/nodes/<node_id>/...`）上で動作し、`/nodes/<node_id>/` を剥がしてマウントを解決し、`{"path_mode": "posix", "mount": "/c", "path": "Users/me/report.txt"}` を Node へ渡す。**実パス解決は Node 側**（Windows ドライブ/UNC/`\\?\Volume{...}`、POSIX FS、Android/iOS 仮想ルート `/photos`/`/media`/`/files`、カスタムバックエンド）で行う。
+- **`path_mode: "native"`**（`node_id` 明示）: Server は正規化せず素通しする。Node 側で解決し、曖昧／相対パスは **`OPS701`** で拒否、symlink・保護パス規則を強制する。
+- POSIX 変換は表示・入口のスキンに過ぎない。認可・保護パス判定・大小文字比較は必ず解決後のネイティブ実パスとマウントの `path_style` / `case_sensitive` で実行必須（**MUST**）。
 
-- `events` バッチ上限 **256件/回**。欠番は **`409 JOB501`**（`last_seq` 付き）。
-- 出力上限超過時は古い `seq` を head-drop し `truncated: true`（非コマンド結果の全消去は禁止、過大結果は `TRN103`）。
-- `result.usage` は任意のオープン形式（コア予約キー `unit` / `input` / `output`、カスタムキーは 3 プレフィックス規則）。**AI等の課金・予算・同時実行数は各 Node が自律管理**し、上限到達時は `SYS802`（`QUOTA_EXCEEDED`）を返す。
-- `ack` 前の期限切れは再配布可、`ack` 後の音信不通は `unknown`（自動再実行禁止）。
-- `ack` 拒否の error オブジェクトは `{"code":"OPS709","name":"UNSUPPORTED_OPERATION","retryable":false}` のように message なしで送れます（任意で `detail` / `location`）。
+## 8. ジョブ・ストリームイベント・結果
+
+### GET /node/v0/jobs?wait=30
+
+ジョブ・キャンセルがない場合は `204`。
+
+```json
+{
+  "jobs": [
+    {
+      "id": "j_1",
+      "target_id": null,
+      "operation": "std.shell.exec",
+      "operation_hash": "sha256:...",
+      "args": {"command": "dir", "cwd": "C:/work", "output_encoding": "raw"},
+      "timeout_sec": 60,
+      "ack_within_sec": 30,
+      "actor": {"label": "Assistant", "kind": "ai", "overlay": true}
+    }
+  ],
+  "cancel": ["j_0"]
+}
+```
+
+Node は `operation_hash` が手元の manifest と一致しないジョブを拒否必須（`JOB502`）。
+
+### POST /node/v0/jobs/{id}/ack
+
+引き受け `{"accepted": true}`、または拒否 `{"accepted": false, "error": {"code": "OPS709", "name": "UNSUPPORTED_OPERATION", "retryable": false}}`。成功時 `204`、既にキャンセル／期限切れ時は `409`。**`204` を受け取る前に実行開始してはならない。**
+
+### POST /node/v0/jobs/{id}/events
+
+1 リクエスト最大 **256 イベント**（`json_max_bytes` 以内）。
+
+```json
+{
+  "events": [
+    {"seq": 1, "type": "output", "stream": "stdout", "encoding": "base64", "charset": "windows-31j", "charset_source": "os_default", "data": "..."},
+    {"seq": 2, "type": "progress", "current": 50, "total": 100, "message": "Copying"}
+  ]
+}
+```
+
+応答: `{"last_seq": 2, "cancel": false}`。
+
+- `seq` はジョブごとに `1` から開始。重複 `seq` は無視（べき等）。
+- 欠番時は `last_seq` 付きで **`409 JOB501`**（`SEQUENCE_GAP`）。Node は `last_seq + 1` から再送する。
+- `stream`: `stdout` | `stderr`。
+- Server 保存領域の上限超過時は**古い `seq` を head-drop** し `truncated: true` を設定。非コマンドの構造化結果を黙って全消去してはならない（超過時は `TRN103` で明示拒否）。
+- キャンセル時、受信済みイベントは保持され、Node は最終バッファ分を送信してから `result` を提出してよい（MAY）。
+
+### POST /node/v0/jobs/{id}/result
+
+```json
+{
+  "state": "succeeded",
+  "last_seq": 2,
+  "output": {"exit_code": 0},
+  "usage": {"unit": "tokens", "input": 120, "output": 45},
+  "truncated": false
+}
+```
+
+- `usage` は Node 報告の消費量用**任意オープンオブジェクト**（トークン・クレジット・API 回数・時間・コスト等）。予約コアキーは `unit`, `input`, `output`、**カスタムキーは 3 プレフィックス規則必須**（例: `"x.io.github.alice.cost_usd": 0.02`）。Server は AI 固有の課金スキーマを強制しない。
+- 同一ペイロードの再送は `204`、別内容は `409 TRN107`。
+- ジョブ状態: `awaiting_approval → queued → leased → running`（`running ⇄ input_required`）。終了状態: `succeeded` | `failed` | `cancelled` | `unknown`。
+- `ack` 前の期限切れは再配布可。`ack` 後の音信不通は `unknown`（**自動再実行禁止 MUST NOT**）。
 
 ## 9. バイナリ転送・ライブ画面
 
-- `/content`: `HEAD`（`Node-Offset` 再開位置、不正時は `416 DAT602`）。
-- **`Node-Range`（常に平文バイト位置）** を `PUT`・`GET` の両方で使用:
-  - `PUT` リクエスト: `Node-Range: bytes <start>-<end>/<total>`。途中は `202`、最終は `204`。
-  - `GET` リクエスト: `Node-Range: bytes=<start>-<end>`（単一レンジ、RFC 9110 の Range 構文）。
-  - `GET` 応答: `Node-Range: bytes <start>-<end>/<total>` で配信した平文スライスを返す。
-- **E2EE の `GET /content` は必ず `200 OK`**（`206` は使わない）。`Content-Length` は**暗号文長**（平文スライス長＋81B HPKE オーバーヘッド）、本文は要求平文スライスの HPKE 暗号文、応答ヘッダーに `Node-Range` と `Node-E2EE`。E2EE では HTTP `Range` / `Content-Range` を使わない。
-- 平文の `GET /content` は `206 Partial Content`（`Content-Range` と `Node-Range` 付き）、全ファイル取得は `200 OK`。
-- `Content-Digest` は常に実ワイヤー本文（E2EE 時は暗号文）に対して計算。
-- **`PUT /content` の再送・再開べき等性は「平文 `Node-Range` ＋最終フルファイル `sha256`」で判定**し、暗号文の `Content-Digest` は使いません（HPKE は毎回暗号文が変わるため）。同じジョブ content 対象への同じ平文レンジ再送は `202`/`204` でべき等受理し、重複・破損させないこと。全体 `sha256` 不一致は **`422 DAT601`**。
-- `/live`: 既定 `10 req/s`。`Node-Frame-Seq` の重複・逆順は破棄して `204`。視聴者なしは **`410 DAT604`**（送信停止）。E2EE時は `Node-E2EE` `type="application/x-suzume-live-frame"`、本文は `4B BE meta長（最大16 KiB）+ meta JSON + 画像`。
+### /node/v0/jobs/{id}/content
 
-## 10. 承認依頼・通知
+`args.content: {direction, size, sha256, mime_type}` で参照（`mime_type` に `charset=...` 付与可）。大容量ファイルを base64 化しない。
 
-- `POST /requests`: `request_key` は `node_id` ごとにべき等（別内容は `409 TRN107`）。`timeout_sec` 既定 `600秒`（`60–86400`）。時限承認は **`(requester_id, node_id, operation, resource)`** 単位でスコープ制限。
-- `POST /events`: 最大 **256件/回**、`event_id` 重複排除、全件検証（all-or-nothing）。
+- 平文時: `application/octet-stream`（または申告 MIME）。E2EE 時: チャンクごとに暗号化。
+- 1 リクエスト最大平文サイズ: `chunk_max_bytes`（`8 MiB`、HPKE +81B 前）。
+- **`Node-Range`（平文バイト範囲）**: E2EE 有無に依存せず常に**平文バイト位置**で表現する:
+  - `PUT /content` リクエスト: `Node-Range: bytes <start>-<end>/<total>`（途中 `202`、最終チャンク `204`）。
+  - `GET /content` リクエスト: `Node-Range: bytes=<start>-<end>`（単一レンジ、RFC 9110 形式。片側省略可: `bytes=0-`, `bytes=-1024`）。
+  - `GET /content` 応答: `Node-Range: bytes <start>-<end>/<total>` で配信した平文スライスを返す。
+- 再開: `HEAD` が受信済み平文位置 `Node-Offset` を返す。不正オフセットは `Node-Offset` 付き `416 DAT602`。
+- **ダウンロード（`GET /content`）**:
+  - **平文モード**: `206 Partial Content`（`Content-Range`＋`Node-Range`）、または全文読みで `200 OK`。
+  - **E2EE モード**: Server は**必ず `200 OK`**（`206` 禁止）、`Content-Length` は暗号文長（平文長 + 81B）、応答ヘッダーは `Node-Range`＋`Node-E2EE`。HTTP `Range`/`Content-Range` は不使用。
+- **`Content-Digest`** は常に実ワイヤー本文（E2EE 時は暗号文）をハッシュする。
+- **`PUT /content` 再開・再試行のべき等性**は暗号文 `Content-Digest` ではなく **平文 `Node-Range`＋最終ファイル全体 `sha256`** で判定する（全体不一致は **`422 DAT601`**）。
+- `Node-Range` は RFC 9421 署名および HPKE AAD の対象（§4, §5）。
+
+### POST /node/v0/jobs/{id}/live
+
+1 リクエスト 1 画像（`image/jpeg` | `image/png` | `image/webp`）。既定レート上限 `10 req/s`（設定変更可）。
+
+- `Node-Frame-Seq`: 単調増加整数。重複・逆順（`seq <= last_accepted_seq`）は破棄して `204`。
+- 平文時メタデータ: `Node-Frame-Meta` ヘッダー＝パディングなし base64url の UTF-8 JSON `{capture_id, width, height, rect, window_title, app}`。
+- E2EE 時: `Node-Frame-Meta` 省略、`Node-E2EE` の `type="application/x-suzume-live-frame"`。平文本文＝`4B BE meta長（最大 16 KiB）+ meta JSON + 画像バイト列`。
+- 成功時 `204`、視聴者なし時は **`410 DAT604`**（`LIVE_GONE`、Node は送信停止）。
+
+## 10. 承認・入力依頼と通知
+
+### POST /node/v0/requests
+
+```json
+{
+  "request_key": "acp-42",
+  "type": "approval",
+  "job_id": "j_1",
+  "target_id": null,
+  "session": {"id": "s1", "title": "Codex: fix tests"},
+  "title": "Run command?",
+  "detail": {"command": "rm -rf build"},
+  "options": [
+    {"id": "ok", "kind": "allow_once", "label": "Allow once"},
+    {"id": "no", "kind": "reject_once", "label": "Reject"}
+  ],
+  "timeout_sec": 600
+}
+```
+
+- `request_key` は `node_id` ごとにべき等（同内容は同 `request_id`、別内容は `409 TRN107`）。
+- `type`: `approval` | `input`（`input` は `input_schema` を渡し、解決応答に `value` を含む）。
+- `timeout_sec`: 既定 `600`（範囲 `60–86400`）。
+- **承認スコープ**: Server 側の時限承認は **`(requester_id, node_id, operation, resource)`** 単位に限定必須（**MUST**）。
+- 呼び出し主体 ID は Server 設定側で付与し、リクエスト本文の自己申告を信用しない。
+
+### GET/DELETE /node/v0/requests/{id}?wait=30
+
+`{"state": "resolved", "option_id": "ok"}`（`type: "input"` では `value`）を返す。`state`: `pending` | `resolved` | `expired` | `cancelled`。明示的な許可選択肢以外はすべて拒否扱い必須（**MUST**）。`DELETE` で取り下げ（`204`）。
+
+### POST /node/v0/events
+
+ジョブ外通知（`state_changed` | `activity` | `log`）。最大 **256 イベント／回**。全件検証（`204` または `400 TRN101`）。`node_id` ごとに `event_id` で重複排除。秘密情報を含めない。
 
 ## 11. 構造化エラーコード（`ABC123`）
 
-形式は **`英大文字3文字（カテゴリ）＋数字3桁`**。正本は [`errors.json`](errors.json)。各エントリは `code`（再利用・転用禁止）、`name`、`http_status`、`scope`（`http` | `result` | `both`）、`retryable`、`deprecated`、`description_en`、`description_ja` を持ち、**`message` / `message_ja` は持ちません**（表示用の翻訳はクライアントの辞書が `code` で引く）。
+形式は **`<CAT><NNN>`**（英大文字 3 文字＋数字 3 桁）。機械可読カタログの正本は [`errors.json`](errors.json)。
 
-ワイヤーのエラーエンベロープ:
+各エントリは `code`（再利用・用途変更禁止）・`name`・`http_status`・`scope`（`http` | `result` | `both`）・`retryable`・`deprecated`・`description_en`・`description_ja` を持つ。**`message` / `message_ja` キーは持たない**（表示文字列はクライアント辞書が `code` キーで管理）。
+
+エラーエンベロープ（ワイヤー）:
 
 ```json
 {
@@ -270,41 +564,193 @@ JCS(`{pairing_id, node_key, node_nonce, server_key, server_nonce}`) の SHA-256 
 }
 ```
 
-- ワイヤーに必須の `message` / `message_ja` は**なし**。
-- 任意 `detail`: 秘密情報を含まない安全なデバッグ用の人間向け文字列。
-- 任意 `location`: `{ "file", "line", "column", "field" }`（各項目任意）。
-- `server_time`・`last_seq`・`supported_versions[]` などコード固有の追加メンバーは可。
+- **ワイヤー上に必須の `message` / `message_ja` はない。**
+- 任意 `detail`: 安全な人間向けデバッグ情報（秘密情報・トークン・鍵・生ペイロード禁止）。プログラム的にパースしない。
+- 任意 `location`: `{ "file", "line", "column", "field" }`（すべて任意）。
+- コード固有の追加メンバーも許可（例: `server_time`, `last_seq`, `supported_versions[]`）。
 
-- `TRN1xx`: 通信・フレーミング / `AUT2xx`: 認証・ペアリング・署名 / `CRP3xx`: E2EE / HPKE / `ENC4xx`: 文字コード / `JOB5xx`: ジョブ・manifest・排他ロック / `DAT6xx`: 転送・ライブ・ストレージ / `OPS7xx`: 操作固有 / `SYS8xx`: システム・クォータ
+| カテゴリ | プレフィックス | 範囲 |
+| --- | --- | --- |
+| 通信・フレーミング | `TRN1xx` | 構文、タイムアウト、上限、バージョン、競合 |
+| 認証・ペアリング・署名 | `AUT2xx` | 認証、RFC 9421 署名、nonce リプレイ、時計ずれ、停止 |
+| E2EE（HPKE） | `CRP3xx` | ポリシー、対応、復号失敗、鍵不一致 |
+| 文字コード | `ENC4xx` | 非対応文字コード、厳密デコード失敗 |
+| ジョブ・manifest | `JOB5xx` | seq 欠番、ハッシュ不一致、排他ロック競合 |
+| 転送・ライブ・保存 | `DAT6xx` | ダイジェスト、レンジ、if_match、視聴者終了、容量超過（`507`） |
+| 操作固有 | `OPS7xx` | パス、symlink、キャプチャ、座標範囲、昇格、終了コード |
+| システム・クォータ | `SYS8xx` | レート制限（`429`）、Node 固有クォータ、5xx |
+
+### 11.1 エラーコード一覧（全48件）
+
+| Code | Name | HTTP | Scope | Retry | 説明 |
+| --- | --- | --- | --- | --- | --- |
+| `TRN101` | `INVALID_REQUEST` | 400 | `both` | `false` | JSONの構文エラー、必須フィールド欠落、ヘッダー構文違反時に返されます。未知のJSONフィールドは無視必須（MUST）であり、このエラーにしてはいけません。 |
+| `TRN102` | `REQUEST_TIMEOUT` | 408 | `http` | `true` | アップロードやチャンク送信がServer側の受信タイムアウト内に完了しなかった場合に返されます。 |
+| `TRN103` | `PAYLOAD_TOO_LARGE` | 413 | `both` | `false` | 署名前ペアリング本文（4 KiB）、JSON本文（既定1 MiB）、平文チャンク（既定8 MiB）、ライブフレーム（既定8 MiB）、または過大なジョブ結果の上限超過時に返されます。 |
+| `TRN104` | `UNSUPPORTED_MEDIA_TYPE` | 415 | `http` | `false` | エンドポイントが想定外のメディア型を受信した場合（例：/live に画像以外、E2EE中に `application/suzume-node-e2ee` 以外など）に返されます。 |
+| `TRN105` | `UNSUPPORTED_VERSION` | 426 | `http` | `false` | Node-Protocol のバージョンまたは URL パスが対応していません。エラーオブジェクトに Server が受け付ける supported_versions[]（例: ["0.1"]）を含めます。Node は GET /.well-known/suzume-node で交渉し、相互対応する最も高いバージョンを選択してください。 |
+| `TRN106` | `NOT_FOUND` | 404 | `both` | `false` | 存在しない pairing_id / job_id / request_id / target_id / パスを指定した場合に返されます。 |
+| `TRN107` | `CONFLICT` | 409 | `both` | `false` | 同一job_idへの別内容result再送、他node_idに登録済みの鍵の指定、同一request_keyへの別内容送信など状態競合時に返されます。 |
+| `AUT201` | `UNAUTHORIZED` | 401 | `http` | `false` | 必須署名がない、keyidが承認済みnode_idと一致しない、またはNodeが失効している場合に返されます。 |
+| `AUT202` | `SIGNATURE_INVALID` | 401 | `http` | `false` | RFC 9421 ecdsa-p256-sha256（raw 64バイト r||s）検証失敗、@authority不一致、Content-Digest不一致時に返されます。 |
+| `AUT203` | `SIGNATURE_REPLAY` | 401 | `http` | `false` | 各リクエストの nonce はリプレイ防止ウィンドウ（最低180秒）内で keyid ごとに一意でなければなりません。 |
+| `AUT204` | `CLOCK_SKEW` | 401 | `http` | `true` | エラーオブジェクトに server_time（RFC 3339 UTC）を含めます。NodeはOS時計を変更せずメモリ内オフセット補正を行い、1回再試行できます。 |
+| `AUT205` | `FORBIDDEN` | 403 | `both` | `false` | ペアリング受付停止中（pairing: closed）、未承認操作の実行時、または disabled[] セキュリティキルスイッチで無効化された操作（既定拒否）の実行時に返されます。 |
+| `AUT206` | `PAIRING_EXPIRED` | 410 | `http` | `false` | 期限切れ、node_commit 不一致で破棄された pairing_id、または確認コードの不一致が3回に達して破棄された pairing_id にアクセスした際に返されます。 |
+| `AUT207` | `NODE_STOPPED` | 403 | `http` | `false` | Node側またはServer側のどちらかが停止中の場合、新しいジョブを開始できません。 |
+| `CRP301` | `E2EE_REQUIRED` | 403 | `http` | `false` | 本番エンドポイントに平文でアクセスした場合、または選択した E2EE スイートが disabled[] で無効化されている場合に返されます。Node は PUT /node/v{major}/e2ee を再実行して状態を確認してください。 |
+| `CRP302` | `E2EE_UNSUPPORTED` | 501 | `http` | `false` | 片側が policy=require で相手が supported=false の場合に返されます。 |
+| `CRP303` | `E2EE_DECRYPT_FAILED` | 400 | `http` | `false` | 暗号文が81バイト未満（enc 65B + GCMタグ 16B）、AAD不一致、または本文破損時に返されます。 |
+| `CRP304` | `E2EE_KEY_MISMATCH` | 409 | `http` | `true` | 鍵交換中に古い kid で暗号化され、猶予期間外だった場合に返されます。PUT /node/v{major}/e2ee をやり直して再試行してください。 |
+| `ENC401` | `UNSUPPORTED_CHARSET` | 415 | `both` | `false` | 生バイト透過モードでは発生しません。明示的なUTF-8変換などにおいて未対応charsetが指定された場合にのみ返されます。 |
+| `ENC402` | `INVALID_ENCODING` | 422 | `both` | `false` | 厳密な文字コード変換が明示要求された場合のみ返されます。無損失転送では encoding=base64 で生バイトを保持してください。 |
+| `JOB501` | `SEQUENCE_GAP` | 409 | `http` | `true` | エラーオブジェクトに last_seq を含めます。Nodeは last_seq + 1 から再送してください。 |
+| `JOB502` | `MANIFEST_HASH_MISMATCH` | 409 | `both` | `false` | Nodeは手元manifestの定義ハッシュと一致しないジョブを実行してはいけません。 |
+| `JOB503` | `RESOURCE_BUSY` | 409 | `both` | `true` | std.desktop.session や std.kvm.power など、3プレフィックス規則の排他ロックグループを持つ操作が他セッションに占有されている場合に返されます。 |
+| `DAT601` | `DIGEST_MISMATCH` | 422 | `both` | `true` | 未検証ファイルを破棄し、オフセット0から再転送してください。 |
+| `DAT602` | `RANGE_NOT_SATISFIABLE` | 416 | `http` | `true` | 応答ヘッダーに Node-Offset（受信済み平文バイト数）を含めます。Node はその平文オフセットから再開してください。/content の Node-Range は常に平文バイト位置を表します。 |
+| `DAT603` | `PRECONDITION_FAILED` | 412 | `both` | `false` | std.fs.write の if_match と既存ファイルのSHA-256が不一致の場合に返されます。 |
+| `DAT604` | `LIVE_GONE` | 410 | `http` | `false` | 410 を受け取ったら、Node は POST /node/v{major}/jobs/{id}/live への送信を停止しなければなりません。 |
+| `DAT605` | `INSUFFICIENT_STORAGE` | 507 | `http` | `false` | 重複排除後のCAS容量と予約分が storage_max_bytes を超過した場合に返されます。最新版は自動削除されません。 |
+| `OPS701` | `PATH_MISMATCH` | 400 | `result` | `false` | シンボリックリンク・ジャンクション脱出の拒否に使用します。path_mode=native では、Node が曖昧または相対のネイティブパスを拒否した場合にも返されます。 |
+| `OPS702` | `SYMLINK_FORBIDDEN` | 403 | `result` | `false` | シンボリックリンク経由の操作が禁止されている場合に result.error で返されます。 |
+| `OPS703` | `STALE_CAPTURE` | 409 | `result` | `true` | 入力をやり直す前に最新のスクリーンショットを取得してください。 |
+| `OPS704` | `TARGET_OBSCURED` | 409 | `result` | `true` | 重なり検査によって対象座標が他ウィンドウに隠れていることが検出された場合に返されます。 |
+| `OPS705` | `OUT_OF_BOUNDS` | 400 | `result` | `false` | ウィンドウ指定の std.input.send および画面指定の std.input.send_screen の両方に適用されます。 |
+| `OPS706` | `SECURE_DESKTOP` | 403 | `result` | `false` | OSの保護されたデスクトップ表示中はキャプチャや入力を行えません。 |
+| `OPS707` | `ELEVATION_FAILED` | 403 | `result` | `false` | 通常権限で失敗した際に、Nodeは勝手に管理者昇格してはいけません。 |
+| `OPS708` | `COMMAND_FAILED` | 200 | `result` | `false` | ジョブの result.error に output.exit_code と併せて記録されます。 POST /node/v{major}/jobs/{id}/result では result.error に OPS708、result.output に exit_code を入れて state="failed" で報告します。 |
+| `OPS709` | `UNSUPPORTED_OPERATION` | 501 | `both` | `false` | manifest に含まれない操作、OS・ハードウェア非対応の操作、または disabled[] で無効化された操作時に返されます。 |
+| `SYS801` | `RATE_LIMITED` | 429 | `both` | `true` | Retry-After 秒以上待ってから再試行してください。存在する場合は応答署名で保護されます。 |
+| `SYS802` | `QUOTA_EXCEEDED` | 429 | `result` | `false` | AI推論の課金・APIクレジット・ハードウェア制限など、Node固有クォータ超過時の汎用エラーです。Node 側のクォータ・予算を使い切った場合に result.error で報告されます。 |
+| `SYS803` | `INTERNAL_ERROR` | 500 | `both` | `true` | ジッター付きの指数バックオフ（最大60秒）で再試行してください。 |
+| `SYS804` | `UNAVAILABLE` | 503 | `both` | `true` | Server、またはブリッジ配下の子機器（target）がオフライン・再起動中の場合に返されます。 |
+| `JOB504` | `JOB_TIMEOUT` | 408 | `result` | `true` | Node 上のジョブ実行が timeout_sec を超過しました。Node は子プロセス群を終了し、保持しているロック・入力状態を解放しなければなりません。 |
+| `JOB505` | `JOB_CANCELLED` | 409 | `result` | `false` | Server またはユーザーの要求によりジョブ実行がキャンセルされました。 |
+| `OPS710` | `DIR_NOT_EMPTY` | 409 | `result` | `false` | 対象ディレクトリが空ではないため std.fs.delete が拒否されました（再帰削除は行いません）。 |
+| `OPS711` | `ROOT_DELETE_FORBIDDEN` | 403 | `result` | `false` | 対象がドライブルート・マウントルート・UNC 共有ルート・ボリュームルートのため std.fs.delete が拒否されました。 |
+| `OPS712` | `ELEMENT_AMBIGUOUS` | 409 | `result` | `true` | 指定された element_id が複数の UI 要素に一致したか、一致した要素が無効（disabled）です。 |
+| `OPS713` | `IMAGE_LIMIT_EXCEEDED` | 413 | `result` | `false` | スクリーンショットの解像度または総画素数が上限（16384x16384 かつ 64M 画素）を超過しました。 |
+| `OPS714` | `ALREADY_EXISTS` | 409 | `result` | `false` | 対象が既に存在します（例: if_mode="create_only" の std.fs.write や std.fs.mkdir）。 |
 
 ## 12. 標準操作（`std.*`）
 
-Node種別に依存せず、対応する操作だけを宣言します。完全な入出力 JSON Schema は [`operations.json`](operations.json) にあります（各項目: `name`, `status`, `since`, `deprecated_since`, `removed_in`, `risk`, `exclusive`, `idempotent`, `cancellable`, `summary`, `summary_ja`, `input_schema`, `output_schema`）。
+Node 種別を固定せず、対応するサブセットだけを宣言します。共通型: `Rect {x,y,width,height}`（物理ピクセル整数）、`Point {x,y}`、`sha256: "sha256:<hex>"`、`path`（ネイティブまたは `/` 区切り。Windows `\\?\Volume{...}\` と UNC 対応、曖昧な `\foo\bar` は拒否）。
 
-- `std.node.ping` / `std.shell.exec`（`output_encoding`: 既定 `raw`・任意IANA名・`utf-8`）/ `std.fs.{list,read,write,delete}`（`list` 2000件＋`truncated`、非UTF-8名用に `raw_name_base64` / `name_charset`、`write` `if_match` 不一致 `412 DAT603`）
-- `std.desktop.{windows,screenshot,elements,window}`（`elements` 最大500件）
-- `std.input.send`（ウィンドウ対象、`capture_id` / `element_id` 必須、`actions` 1–100、待機計60s、`long_press` 50–30000 ms、`type_text` 4096 UTF-8 B、`paste` 256 KiB＋任意 `data_base64` / `charset`）
-- **`std.input.send_screen`**（`screen` / `screen:all` / `monitor:n` は別権限・承認必須、`capture_id` と矩形チェック必須。空 `window_id` の `"screen"` フォールバック禁止）
-- `std.clipboard.get` / `std.clipboard.set`（256 KiB、`text`＋任意 `data_base64` / `charset`）
-- **`std.kvm.power`**（KVM/BMC/MCU等の電源操作：`on` / `off` / `reset` / `status`）
-- **`std.model.list` / `std.model.generate`**（汎用推論・生成。予算・課金・同時実行・モデル一覧はすべて Node 自律管理、消費量は任意の `result.usage` で報告、上限超過は `SYS802`）
+完全な機械可読定義（JSON Schema）は [`operations.json`](operations.json)。各操作は `name`, `status`（`stable` | `dev` | `deprecated` | `blocked`）, `since`, `deprecated_since`, `removed_in`, `risk`, `exclusive`, `idempotent`, `cancellable`, `summary`, `summary_ja`, `input_schema`, `output_schema` を持つ。
 
-`exclusive` 標準グループは `std.desktop.session`（screenshot/window/input/clipboard）と `std.kvm.power`。`std.fs.*` のパス契約は §7 を参照。
+| 操作 | risk | exclusive | べき等 | 概要 |
+| --- | --- | --- | --- | --- |
+| `std.node.ping` | read | — | true | `{"time": "..."}` を返す |
+| `std.node.info` | read | — | true | 実行環境の OS・arch・timezone・`default_charset`・`supported_charsets[]`・`software` を返す |
+| `std.shell.exec` | destructive | — | false | コマンド実行（`command` ≤ 32 KiB, `cwd` ≤ 4 KiB, `shell?`, `args[]?`, `env?`, `stdin?`, `elevated?`, `output_encoding?`: 既定 `"raw"` または IANA 名/`cp932`/`ms932`/`"utf-8"`） |
+| `std.fs.list` | read | — | true | 最大 2000 件＋`truncated`＋任意 `cursor`/`next_cursor`。非 UTF-8 名は任意で `raw_name_base64`（base64url）/ `name_charset` |
+| `std.fs.stat` | read | — | true | 単一エントリのメタデータ（`exists`, `kind`, `size`, `modified_at`, `sha256?`） |
+| `std.fs.read` | read | — | true | `/content` ストリーム転送。任意の `offset`/`length`/`max_bytes`/`content`。`{size, sha256, charset?}` |
+| `std.fs.write` | write | — | false | `/content` ストリーム書込。`if_mode`（既定 `create_only` \| `if_match` \| `overwrite`）、`if_match?`（`DAT603`）、`charset_hint?`、`content?` |
+| `std.fs.mkdir` | write | — | false | ディレクトリ作成（任意 `parents: true`。`parents: false` で既存なら `OPS714`） |
+| `std.fs.move` | write | — | false | `src` → `dst` をアトミック移動・リネーム（`create_only` \| `overwrite`） |
+| `std.fs.delete` | destructive | — | false | 非再帰削除。ドライブ/マウント/ボリュームルート（`OPS711`）および空でないディレクトリ（`OPS710`）を拒否 |
+| `std.desktop.monitors` | read | — | true | 接続モニタ一覧（`index`, `rect`, `work_area`, `primary`, `dpi`, `scale_factor`, `rotation`） |
+| `std.desktop.windows` | read | — | true | `{"windows": [...]}`（任意 `foreground`/`minimized`/`elevated`/`monitor`/`dpi`/`scale_factor`） |
+| `std.desktop.screenshot` | read | `std.desktop.capture` | false | `/content`（`live: true` 時は `/live`）。`window_id` XOR `screen`（両方省略時は `"screen"`）。`format`: `png` \| `jpeg` \| `webp`、最大 `16384x16384`・`64M` 画素（`OPS713`） |
+| `std.desktop.elements` | read | — | true | `{"elements": [...], "truncated": bool}`（最大 500 件、任意 `role`/`name`/`max_depth` フィルタ） |
+| `std.desktop.window` | write | `std.desktop.session` | false | `focus` / `minimize` / `maximize` / `restore` / `close`（`force?`） / `move`（`x,y` 必須） / `resize`（`width,height >= 1` 必須） |
+| `std.input.send` | destructive | `std.desktop.session` | false | ウィンドウ対象入力。`window_id` ＋（`capture_id` または `element_id`）必須、`actions` 1–100、待機計 ≤ 60s、`long_press` 50–30000 ms、`type_text` ≤ 4096 UTF-8 B、`paste` ≤ 256 KiB |
+| `std.input.send_screen` | destructive | `std.desktop.session` | false | `screen` / `screen:all` / `monitor:n` ごとに**別権限・別承認必須**。`capture_id` と矩形チェック必須。空 `window_id` の `"screen"` フォールバック禁止 |
+| `std.clipboard.get` | read | `std.desktop.session` | true | 最大 256 KiB。`{text}`＋任意 `data_base64` / `charset` / `truncated`。OS の機密除外マーカー尊重必須 |
+| `std.clipboard.set` | write | `std.desktop.session` | true | 最大 256 KiB。`text` と `data_base64` の排他（`oneOf`）＋任意 `charset` |
+| `std.kvm.power` | destructive | `std.kvm.power` | false | 電源操作（`on` / `off` / `reset` / `cycle` / `status`、`off`/`reset`/`cycle` のみ `force` 可、任意 `boot_device`） |
+| `std.model.list` | read | — | true | Node ローカルの利用可能モデル一覧・機能（`{"models": [...]}`） |
+| `std.model.generate` | write | — | false | 汎用推論・生成（`model`, `messages` XOR `prompt`, `params?`, `stream?`）。`events`（`model_delta`）でストリーム、予算・課金は Node 自律管理（`SYS802`、`result.usage` は `output` と兄弟） |
 
-## 13. 機械可読スキーマバンドル（`protocol.json` / `operations.json` / `errors.json`）
+## 13. 機械可読スキーマバンドル（`protocol.json`, `operations.json`, `errors.json`）
 
-各リリースタグ `v<major>.<minor>.<patch>` に仕様と 3 つの JSON を同梱します。
+本リポジトリの各リリースタグ `v<major>.<minor>.<patch>` には、仕様書に加えて実装が自動組み込み・検証に使える 3 つの JSON ファイルが含まれます。
 
-- **`protocol.json`**: `protocol_major` / `protocol_minor` / `spec_patch`、`schema_version`、`release_status`（`official` | `pre-release` | `draft`）、`base_path_template`（`/node/v{major}`）、`transports[]`、`sig_algs[]`、`e2ee_suites[]`、`default_limits`、`disabled[]`（初期は空。`disabled_entry_schema` で `{"kind":"operation","target":"std.fs.*"}` / `{"kind":"e2ee_suite","target":"..."}` などの pinpoint 停止を定義）、`security_advisories[]`（`SNP-SA-<year>-<NNN>`）、`distribution_signature_note`（Ed25519＋`SHA256SUMS.txt` を推奨。自動追従は同一 major の非破壊 minor/patch と `disabled[]` のみ、major 自動跨ぎ禁止）。
-  - `disabled[]` の効果: 操作は `AUT205` で既定拒否、E2EE スイートは交渉停止（本番は `CRP301`/`CRP302`）、`sig_algs`/`transports` は交渉から除去、`experimental_features` は強制 OFF。
-- **`operations.json`**: 全 `std.*` 操作を `name`, `status`（`stable` | `dev` | `deprecated` | `blocked`）, `since`, `deprecated_since`, `removed_in`, `risk`, `exclusive`, `idempotent`, `cancellable`, `summary`, `summary_ja`, `input_schema`, `output_schema` で収録。
-- **`errors.json`**: 全 `ABC123` の正本。`code`, `name`, `http_status`, `scope`（`http` | `result` | `both`）, `retryable`, `deprecated`, `description_en`, `description_ja`。**`message` / `message_ja` なし。**
+### protocol.json
 
-**署名と自動追従ルール**: リリースは **Ed25519** 署名＋**`SHA256SUMS.txt`** を付与推奨。自動追従する実装は、(1) 同一 major の非破壊 minor/patch のみ、(2) Ed25519 署名と `SHA256SUMS.txt` を検証、(3) `disabled[]` を即時適用、(4) **major を自動跨ぎしない**（人の切替が必要）。プレリリース／ドラフトは自動追従禁止。
+| フィールド | 意味 |
+| --- | --- |
+| `protocol_major`, `protocol_minor`, `spec_patch` | プロトコル版数要素（現在 `0`, `1`, `0` → ワイヤー `0.1`, Release `v0.1.0`） |
+| `schema_version` | バンドル形式自体の版数（現在 `0.1`） |
+| `release_status` | `official` \| `pre-release` \| `draft`（現在 `official`） |
+| `base_path_template` | `/node/v{major}` → 本リリースでは `/node/v0` |
+| `transports[]` | 対応トランスポート（`http/1.1`, `h2`, `h3`） |
+| `sig_algs[]` | 受け入れる HTTP 署名アルゴリズム |
+| `e2ee_suites[]` | 受け入れる HPKE スイート識別子 |
+| `default_limits` | 既定上限（`json_max_bytes`, `content_max_bytes`, `chunk_max_bytes`, `frame_max_bytes`, `pre_signature_body_max_bytes`, `pending_pairing_max`, `heartbeat_sec`, `poll_wait_sec`, `offline_stop_sec`, `live_rate_limit_per_sec`） |
+| `disabled[]` | ピンポイント停止リスト（初期は空）。スキーマは `disabled_entry_schema` |
+| `security_advisories[]` | 公開セキュリティアドバイザリ `SNP-SA-<year>-<NNN>`（初期は空）。スキーマは `security_advisory_schema` |
+| `distribution_signature_note` | Ed25519 + `SHA256SUMS.txt` 署名・自動追従ポリシー |
+| `wire_schemas` | 全エンドポイント送受信・ワイヤーエンベロープの Draft 2020-12 JSON Schema（`$defs` + `endpoints`） |
 
-## 14. v0.1 以降への予約
+**`disabled[]` エントリスキーマ**（`protocol.json` の `disabled_entry_schema`）:
 
-- `/node/v0/streams`（WebRTC 音声・映像・Serverリレーフォールバック）
-- WebSocket版トランスポート
-- 汎用 `io` 双方向バイナリチャンネル
-- Windows実機確認項目（WGC `captureHook`、DPAPI、UAC、マルチモニタ、インストーラー）
+```json
+{"kind": "operation", "target": "std.fs.*", "reason": "...", "advisory_id": "SNP-SA-2027-001", "since": "v0.1.2"}
+```
+
+```json
+{"kind": "e2ee_suite", "target": "hpke-base-p256-hkdf-sha256-aes-256-gcm", "reason": "...", "advisory_id": "SNP-SA-2027-001", "since": "v0.1.2"}
+```
+
+- `kind`: `operation` | `e2ee_suite` | `sig_alg` | `transport` | `experimental_feature`。
+- `target`: 操作の完全名または末尾 `*` glob、スイート／アルゴリズム／トランスポート識別子、または機能フラグ名。
+- 効果: 無効化された操作は **`AUT205`** で既定拒否。無効化された E2EE スイートはネゴシエーション対象外（本番利用は `CRP301`/`CRP302`）。無効化された `sig_algs`/`transports` はネゴシエーション対象外、無効化された `experimental_features` は強制 OFF。
+
+### operations.json
+
+- 全標準 `std.*` 操作の `name`, `status`（`stable` | `dev` | `deprecated` | `blocked`）, `since`, `deprecated_since`, `removed_in`, `risk`, `exclusive`, `idempotent`, `cancellable`, `summary`, `summary_ja`, `input_schema`, `output_schema`（JSON Schema）を収録。
+- `dev.*` と `x.*` も Node manifest 申告時は同じエントリ構造を使うが、本ファイルには `std.*` のみ掲載。
+
+### errors.json
+
+- 全 `ABC123` コードのカタログ。各エントリは `code`, `name`, `http_status`, `scope`（`http` | `result` | `both`）, `retryable`, `deprecated`, `description_en`, `description_ja` を持つ。
+- **`message` / `message_ja` キーなし** — 翻訳はクライアント辞書側で `code` キー管理。
+- `scope`: `http`＝HTTP エラー応答、`result`＝ジョブ `result.error`（ack 拒否等含む）、`both`＝両方。
+
+### 配布署名と自動追従ルール
+
+- リリースは **Ed25519** 署名＋**`SHA256SUMS.txt`**（および分離 Ed25519 署名）での公開を推奨（SHOULD）。
+- 自動追従する実装は次を守る必須（**MUST**）: (1) **同一 major 内の非破壊 minor/patch リリースのみ**追従、(2) Ed25519 署名と `SHA256SUMS.txt` を検証、(3) `disabled[]` を即時適用（ピンポイント既定拒否）、(4) **新しい major へ自動移行してはならない**（人間の切替が必要）。プレリリース／ドラフトも自動追従禁止。
+
+## 14. v0.1 規範的明確化（ワイヤー層・`std.*` 相互運用性）
+
+- **`operation_hash` と `manifest_hash`**：`manifest_hash` は `"sha256:" + lowercase_hex(SHA-256(RFC 8785 JCS(送信されたそのままの manifest オブジェクト)))`（デフォルト値補完なし・未知フィールド削除なし）。`operation_hash`（および `PUT /manifest` 応答の `operations[].hash`）は `"sha256:" + lowercase_hex(SHA-256(RFC 8785 JCS(送信されたそのままの operation オブジェクト)))` とします。
+- **HPKE AAD のバイト列正規化**：LF（`0x0A`）区切り UTF-8、末尾 LF なし。`method` は大文字 HTTP メソッド（`GET`/`PUT`/`POST`）、`@authority` は小文字 `host[:non-default-port]`、`path+query` は先頭 `/` 付きの生ターゲット（クエリなしなら `?` を省略）、`keyid` と `nonce` は引用符なし、`Node-E2EE` は OWS をトリムした生ヘッダ値、`status` は 10 進 ASCII、`node-range`/`content-range` 不在時は空文字列行 `""` とします。
+- **Discovery・ペアリング・署名のエッジケース**：`GET /.well-known/suzume-node` は `Node-Protocol` ヘッダを必須とせず無視します。`POST /pair` で `protocol_versions` の一致がない場合は `426 TRN105`。`reveal` 前の `GET /pair/{id}` は `401 AUT201`、期限切れ `pairing_id` は `410 AUT206`。確認コードの JCS 入力では nonce を unpadded base64url 文字列、鍵を 4 メンバー JWK（`crv`, `kty`, `x`, `y`）とします。未署名リクエスト（`POST /pair`）への応答では `"signature";req;key="sig1"` を省略します。`PUT /keys` の `sig1`・`sig2` は独立した `nonce` を使い `keyid` ごとにリプレイ管理（どちらの失敗も `401 AUT202`、応答は `sig1` をバインド）。`AUT204` リトライは必ず新しい `nonce` と再計算した `created` を使います。初回 `PUT` 前の `GET /e2ee` は Server ポリシーが `off`/`prefer` なら `mode: "plaintext"`、`require` なら `mode: "blocked"` を返します。
+- **ジョブ・イベント・`/content` / `/live` のエッジケース**：`POST /jobs/{id}/events` は欠番を含むバッチを原子的に拒否します（`409 JOB501`、部分書き込みなし）。`model_delta` は `delta` を使い、同一イベントで `data` と `delta` を混在させません。`result` のリプレイ同一性判定は RFC 8785 JCS で行います。`args.content.direction` は Node 視点（`"upload"` = Node → Server、`"download"` = Server → Node）。0 バイトアップロードは空ボディ＋`Node-Range: bytes */0` で `PUT /content` を送り `204` を返します。`chunk_max_bytes` 超ファイルへの範囲なし `GET /content` は `413 TRN103`。`frame_max_bytes` は E2EE 平文フレーム全体（`4B BE長 + meta JSON + 画像バイト`）に適用します。E2EE ライブ時は `live_frame_meta.mime_type`（`image/jpeg` | `image/png` | `image/webp`）が必須です。`capture_id` を省略するのは `live: true` 終了結果のみで、各フレームの `Node-Frame-Meta` には引き続き必須です。`POST /requests` は新規 `201`、冪等リプレイ `200`。
+- **正規化座標・シェル・オーバーレイ規定**：`coord_mode: "normalized"` の `0..1000` は `clamp(floor(n * (size - 1) / 1000), 0, size - 1)` でピクセルへ変換します（`n = 1000` で `OPS705` にならない）。合計待機時間 60 秒超過は `OPS701`。`std.shell.exec` の `shell: "direct"` は `command` を実行ファイル、`args[]` を後続引数として起動し、`cp932`/`ms932` の報告 `charset` は `"windows-31j"` に正規化します。`std.input.send` / `std.input.send_screen` で `actor.overlay: true` が描画できない場合、ロック・保護デスクトップは `OPS706`、オーバーレイ非対応のヘッドレス／KVM 環境は `OPS709` で fail-closed に拒否します。
+- **独立検証可能な `wire_schemas`**：`protocol.json` の `wire_schemas` は単独で完結する Draft 2020-12 スキーマです（全 `$ref` が `#/$defs/...` 相対参照）。RFC 3339 UTC 日時は `rfc3339_utc` の正規表現でも強制します。
+
+
+- **前方互換性**: 未知の JSON フィールドは無視必須（MUST）。`operations.json` のスキーマを `additionalProperties: false` でコンパイルしてはならない。
+- **バイト上限**: `type_text`（4096 B）・`command`（32 KiB）・`cwd`（4 KiB）・`clipboard` / `paste`（256 KiB）などの上限は、文字数（JSON Schema の `maxLength`）ではなく **UTF-8 / 生バイト長** で判定する。
+- **パス規則（`std.fs.*`）**: マウントルートは `"/"` または `"."`。`path_mode: "native"` では `mount` を禁止。Windows 固有の禁則（`CON`/`PRN`/`AUX`/`NUL`/`COM1..9`/`LPT1..9`・末尾ドット/空白・ADS `:`・ワイルドカード）は `path_style: "windows"` のマウントにのみ適用する。`..`・制御文字・曖昧な相対パスは `OPS701` で拒否する。`std.fs.write` は `if_match` 省略時、既定で `if_mode: "create_only"`（`O_CREAT|O_EXCL`、既存なら `OPS714`）。`if_mode: "if_match"` は `if_match` 必須（`create_only`/`overwrite` との併用不可）。`overwrite` は同一 FS の `0600` 一時ファイル＋`fsync`＋アトミックリネームで書き込み、失敗・キャンセル時は削除する。
+- **権限と終了コード（`std.shell.exec`）**: Node 本体が管理者権限で動いている場合に `elevated: false` が指定されたら、通常権限へ降格して実行するか `OPS707` で失敗させる（暗黙に管理者権限で実行してはならない）。終了コード非ゼロは `result.error` に `OPS708`、`result.output` に `exit_code` を入れて `state: "failed"` で報告する。`output_encoding` は大文字小文字非依存で扱い、`cp932` / `ms932` は `windows-31j` へ正規化する。
+- **デスクトップ・ロック分離・入力（`std.desktop.*` / `std.input.*`）**: `std.desktop.screenshot` は `exclusive: "std.desktop.capture"` とし、`live: true` 配信中も `std.input.send`（`std.desktop.session`）をブロックしない。クロスプラットフォームな `capture_mode` / `actual_capture_mode`（`wgc`, `gdi`, `screencapturekit`, `pipewire`, `xshm`, `mediaprojection`, `replaykit`, `v4l2`, `ipmi`, `framebuffer`）と `coord_space`（`physical_virtual_desktop`, `logical_points`, `dp`, `framebuffer`）に対応。最大 `16384x16384` かつ `64M` 画素（超過は `OPS713`）。`output_schema` は `oneOf` で分岐（単発キャプチャ vs `live: true`）。`std.desktop.elements` は 500 件超過時に `truncated: true`。`std.desktop.window` は `move` で `x`/`y`、`resize` で `width`/`height`（`>= 1`）必須。`std.input.send` は非空の `window_id` と `capture_id` または `element_id` が必須（曖昧/無効要素は `OPS712`）。押しっぱなしのキー・マウスボタンはエラー・キャンセル・ジョブ終了時に必ず解放する。`wait`・`long_press`（上限 `30000` ms）・`drag`/`swipe`・`type_keys` 遅延の合計は 60 秒以内。キー名は `$defs/canonical_key_names` に従う（非対応は `OPS709`）。
+- **クリップボード・機密保護**: `std.clipboard.set` は `text` と `data_base64` の排他（`oneOf`）。`std.clipboard.get` と `paste` は OS のパスワードマネージャー／機密除外マーカー（`ExcludeClipboardContentFromMonitorProcessing`, `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`, `EXTRA_IS_SENSITIVE`）を尊重必須。
+- **KVM・モデル**: `std.kvm.power` は `on`/`off`/`reset`/`cycle`/`status`、任意 `boot_device`、`force`（`off`/`reset`/`cycle` のみ）、`state: "transitioning"` に対応。`std.model.generate` は `messages`（`minItems: 1`）と `prompt` の排他（`oneOf`）、`model_delta` イベントでストリーム、`result.usage` は `output` と兄弟フィールド。
+- **`operations.json` の補助スキーマ**: `$defs` に `content_ref`（`args.content`）・`manifest_mount`・`manifest_target`・`manifest_doc`・`actor`・`job_event`・`node_event`・`canonical_key_names` を収録。
+- **エラーコードと scope**: `TRN101`・`TRN103`・`TRN106`・`TRN107`・`AUT205`・`DAT601`・`DAT603`・`SYS801` は `scope: "both"`。新規に `JOB504`（`JOB_TIMEOUT`）・`JOB505`（`JOB_CANCELLED`）・`OPS710`（`DIR_NOT_EMPTY`）・`OPS711`（`ROOT_DELETE_FORBIDDEN`）・`OPS712`（`ELEMENT_AMBIGUOUS`）・`OPS713`（`IMAGE_LIMIT_EXCEEDED`）・`OPS714`（`ALREADY_EXISTS`）を追加。
+
+## 15. 相互運用性・適合性チェックリスト（独立実装向け）
+
+本仕様書だけを読んで別々に実装された Server と Node が前提の食い違いなく正しく通信するために、双方が以下を MUST で満たします。
+
+- **JWK サムプリント（`keyid` / `kid`）**：RFC 7638 に従い、空白なし・必須メンバー辞書順の UTF-8 JSON `{"crv":"P-256","kty":"EC","x":"...","y":"..."}` の SHA-256 を unpadded base64url 化します。署名 `keyid` は署名鍵、`Node-E2EE` の `kid` は受信側の `e2ee_key` から計算します。
+- **二重署名による鍵ローテーション（`PUT /node/v0/keys`）**：`Signature-Input` / `Signature` に旧鍵の `sig1` と新鍵の `sig2` の両方を載せ、同一の対象コンポーネント（`@method`、`@authority`、`@path`、`@query`、`content-digest`、`content-type`、`node-protocol`、存在すれば `node-e2ee`）をカバーします。
+- **日時フォーマット検証**：RFC 3339 UTC の `date-time` 文字列は明示的に検証します（デフォルトで `format: "date-time"` を素通りするバリデータに依存しない）。
+- **POSIX/macOS の権限降格（`std.shell.exec`）**：`elevated: false` かつ Node が root/UID 0 で動作している場合、`exec` 前に明示的な非 root ユーザー（設定された `run_as_user` またはセッション UID/GID）へ `setgroups`/`setgid`/`setuid` で降格するか、`OPS707` で失敗させます。暗黙に昇格権限のまま実行してはいけません。
+- **`capture_id` の TTL・失効条件（`std.desktop.screenshot`）**：ウィンドウ／モニタのリサイズ・移動・DPI 変更・フォーカス／保護デスクトップ遷移・停止／切断・TTL 満了（推奨 60 秒、上限 300 秒）で `capture_id` を失効させます。失効済み `capture_id` を使う入力は `409 OPS703` を返します。
+- **`actor.overlay: true` の fail-closed（`std.input.send`）**：ヘッドレス・画面ロック・オーバーレイ非対応 KVM 等で操作中表示を描画できない場合、無表示のまま入力を通さず `OPS706` または `OPS709` で fail-closed に拒否します。
+- **ワイヤー層スキーマ検証**：エンドポイント送受信ペイロードは `protocol.json` の `wire_schemas.endpoints`（Draft 2020-12）で検証しつつ、前方互換性のため未知 JSON フィールドは無視します。
+
+
+## 16. v0.1 以降への予約
+
+- `/node/v0/streams`（WebRTC 音声/映像 P2P＋Server 中継フォールバック）
+- WebSocket トランスポートバインディング
+- 汎用 `io` バイナリ双方向チャネル
+- 実機検証マトリクス（Windows WGC `captureHook` / DPAPI / UAC / マルチモニタ / インストーラ）

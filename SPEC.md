@@ -25,7 +25,7 @@ There is **no `node_type` enum** (such as `"pc"`, `"kvm"`, `"ai"`, or `"mcu"`). 
 
 | Surface | Format | Rule |
 | --- | --- | --- |
-| URL base path | `/node/v<major>` (e.g. `/node/v0`, `/node/v1`) | Bump the major **ONLY on breaking changes** (fundamental transport/format change, removing `std.*` operations, etc.). |
+| URL base path | `/node/v{major}` (e.g. `/node/v0`, `/node/v1`) | Bump the major **ONLY on breaking changes** (fundamental transport/format change, removing `std.*` operations, etc.). |
 | Wire header | `Node-Protocol: <major>.<minor>` (2 parts only, e.g. `0.1`, `0.2`) | Same major stays **backward-compatible**. A minor update adds features and marks deprecations (keeping deprecated features alive). |
 | Spec repo tag / Release | `v<major>.<minor>.<patch>` (e.g. `v0.1.0`, `v0.1.1`) | Patch covers typos, clarifications, translations, or urgent security disables **without changing wire compatibility**. |
 
@@ -33,7 +33,7 @@ This release is **v0.1.0**: wire version `0.1`, base path `/node/v0`.
 
 **Pre-release / Dev builds.** Builds and versions that are not official MUST be clearly distinguished (e.g. `0.1-alpha.1` / `0.1-draft`, `/node/unstable`, or features gated by `experimental_features`). They MAY change incompatibly at any time. The strict rules above apply from the moment a version is published as an official release.
 
-**Negotiation.** `GET /.well-known/suzume-node` advertises `protocol_versions[]`, `transports[]`, `sig_algs[]`, `e2ee_suites[]`, `experimental_features{}` and `disabled[]` (§3). The Node selects the highest mutually supported protocol version; the selected major determines the URL base path `/node/v<major>`. If there is no mutually supported version (or a request uses an unsupported `Node-Protocol` value or path), the Server returns **`426 TRN105`** with `supported_versions[]` in the error object.
+**Negotiation.** `GET /.well-known/suzume-node` advertises `protocol_versions[]`, `transports[]`, `sig_algs[]`, `e2ee_suites[]`, `experimental_features{}` and `disabled[]` (§3). The Node selects the highest mutually supported protocol version; the selected major determines the URL base path `/node/v{major}`. If there is no mutually supported version (or a request uses an unsupported `Node-Protocol` value or path), the Server returns **`426 TRN105`** with `supported_versions[]` in the error object.
 
 **Transport upgrades and crypto agility.** Semantics are separated from transport/crypto binding. Compatible transport upgrades (HTTP/1.1 → HTTP/2 → HTTP/3 → HTTP/4) do **NOT** bump the protocol version; they are advertised via `Alt-Svc` and `transports[]`. New bindings and cipher suites are added by minor negotiation (`transports[]`, `sig_algs[]`, `e2ee_suites[]`); old ones are removed only in the next major.
 
@@ -46,7 +46,7 @@ This release is **v0.1.0**: wire version `0.1`, base path `/node/v0`.
 ### 1.3 Transport Baseline
 
 - HTTPS **MUST** (HTTP permitted only on `localhost` / `127.0.0.1` / `[::1]` for local development). Never downgrade `https://` to `http://` from discovery metadata.
-- HTTP/1.1 or newer. Base path template: `/node/v<major>` — for this release **`/node/v0`**.
+- HTTP/1.1 or newer. Base path template: `/node/v{major}` — for this release **`/node/v0`**.
 - Unknown JSON fields **MUST** be ignored by both Node and Server (do **not** use strict `DisallowUnknownFields`).
 - Protocol version header: `Node-Protocol: <major>.<minor>` (exactly two numeric parts) — for this release `Node-Protocol: 0.1`.
 - Timestamps: RFC 3339 (UTC). Hashes: `sha256:<lowercase hex>`. Base64url: unpadded (RFC 4648 §5).
@@ -80,7 +80,7 @@ To comply with RFCs while **preserving Shift-JIS / CP932 / EUC-JP / ISO-2022-JP 
 - Character rules: lowercase `[a-z0-9._-]` only; no empty segments (`..`); total length ≤ 128 characters; `x.` names require at least 3 dot-separated segments.
 - The same 3-prefix rule (and character rules) applies to:
   - operation names in `manifest.operations[]` and job `operation` fields;
-  - `exclusive` lock group names (standard groups in v0.1: `std.desktop.session`, `std.kvm.power`);
+  - `exclusive` lock group names (standard groups in v0.1: `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`);
   - custom keys of the open `result.usage` object (reserved core keys are `unit`, `input`, `output`; any additional key MUST be `std.*`, `dev.*`, or `x.*`);
   - keys of `experimental_features` (normally `dev.<domain>.<action>`; third-party flags use `x.<reverse-domain>.<action>`), whose values are booleans.
 
@@ -95,7 +95,7 @@ To comply with RFCs while **preserving Shift-JIS / CP932 / EUC-JP / ISO-2022-JP 
 
 `Setup` endpoints allow signed plaintext even when E2EE policy is `require`. `Production` endpoints encrypt request/response bodies when E2EE mode is `e2ee`.
 
-All paths below are relative to the versioned base path **`/node/v<major>`** — for this release, **`/node/v0`**.
+All paths below are relative to the versioned base path **`/node/v{major}`** — for this release, **`/node/v0`**.
 
 | Method & Path | Class | Purpose |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ Pairing state machine: `committed → revealed → approved | denied | expired |
 }
 ```
 
-- `protocol_versions[]`: wire versions (`<major>.<minor>`) this Server offers (e.g. `["0.1"]`, or `["0.1", "1.0"]` when serving multiple majors). The Node picks the highest mutually supported version; the selected major determines `/node/v<major>`. No overlap or an unsupported `Node-Protocol` value/path returns **`426 TRN105`** with `supported_versions[]`.
+- `protocol_versions[]`: wire versions (`<major>.<minor>`) this Server offers (e.g. `["0.1"]`, or `["0.1", "1.0"]` when serving multiple majors). The Node picks the highest mutually supported version; the selected major determines `/node/v{major}`. No overlap or an unsupported `Node-Protocol` value/path returns **`426 TRN105`** with `supported_versions[]`.
 - `transports[]`: transport bindings supported. `http/1.1` is mandatory; `h2` / `h3` are compatible upgrades (also advertised via `Alt-Svc`) that do **not** bump the protocol version.
 - `sig_algs[]`: HTTP message signature algorithms accepted (v0.1: `ecdsa-p256-sha256`).
 - `e2ee_suites[]`: HPKE suite identifiers accepted (v0.1: `hpke-base-p256-hkdf-sha256-aes-256-gcm`).
@@ -401,7 +401,7 @@ Response:
 - **`docs[]`** (optional): Server **MUST** quarantine Node-supplied documentation in an isolated `node_docs` store (never mixed into `guides` / `briefing`) until explicitly approved by a human.
   - Each doc entry carries a content hash (`hash`, `sha256` of the UTF-8 content bytes). The Server verifies/recomputes it and keys approval by `(doc id, hash)`.
   - **Any content change resets the doc's status to `pending`** (quarantined again until a human re-approves it).
-- **`exclusive`**: Operations sharing the same `exclusive` lock group allow one active session at a time. Lock group names follow the 3-prefix rule; standard groups in v0.1 are `std.desktop.session` and `std.kvm.power` (target-scoped when `target_id` is present). Released immediately on job completion/cancel/offline, or after **30s** idle (extended by active `events` / `heartbeat`). Contention returns `409 JOB503`.
+- **`exclusive`**: Operations sharing the same `exclusive` lock group allow one active session at a time. Lock group names follow the 3-prefix rule; standard groups in v0.1 are `std.desktop.session`, `std.desktop.capture`, and `std.kvm.power` (target-scoped when `target_id` is present). Released immediately on job completion/cancel/offline, or after **30s** idle (extended by active `events` / `heartbeat`). Contention returns `409 JOB503`.
 
 ### Path contract for `std.fs.*` (`path_mode`)
 
@@ -580,6 +580,59 @@ Error envelope (wire):
 | Operations | `OPS7xx` | Paths, symlinks, capture, bounds, elevation, exit code |
 | System & Quota | `SYS8xx` | Rate limits (`429`), Node-local quota, 5xx |
 
+### 11.1 Complete Error Code Catalog Summary
+
+| Code | Name | HTTP | Scope | Retry | Description |
+| --- | --- | --- | --- | --- | --- |
+| `TRN101` | `INVALID_REQUEST` | 400 | `both` | `false` | Returned when JSON cannot be parsed, a required protocol field is missing, or a header violates syntax. Unknown JSON fields MUST be ignored rather than triggering this error. |
+| `TRN102` | `REQUEST_TIMEOUT` | 408 | `http` | `true` | Returned when a slow or stalled upload fails to complete within the server's per-request timeout. |
+| `TRN103` | `PAYLOAD_TOO_LARGE` | 413 | `both` | `false` | Applies to pre-signature pairing bodies (4 KiB), JSON bodies (json_max_bytes, default 1 MiB), plaintext chunks (chunk_max_bytes, default 8 MiB), live frames (frame_max_bytes, default 8 MiB), or oversized job results. |
+| `TRN104` | `UNSUPPORTED_MEDIA_TYPE` | 415 | `http` | `false` | Returned when an endpoint receives an unexpected media type (e.g., non-image type on /live, or missing `application/suzume-node-e2ee` when E2EE is active). |
+| `TRN105` | `UNSUPPORTED_VERSION` | 426 | `http` | `false` | The Node-Protocol version or URL path is not supported. The error object includes supported_versions[] listing the versions the Server accepts (e.g. ["0.1"]). The Node negotiates via GET /.well-known/suzume-node and selects the highest mutually supported version. |
+| `TRN106` | `NOT_FOUND` | 404 | `both` | `false` | Returned for unknown pairing_id, job_id, request_id, target_id, or endpoint path. |
+| `TRN107` | `CONFLICT` | 409 | `both` | `false` | Returned on mismatched duplicate submissions (e.g., different result payload for same job_id, duplicate node_key bound to another node_id, or conflicting request_key payload). |
+| `AUT201` | `UNAUTHORIZED` | 401 | `http` | `false` | Returned when a required signature is missing, keyid is not bound to an approved node_id, or the node has been revoked. |
+| `AUT202` | `SIGNATURE_INVALID` | 401 | `http` | `false` | Returned when RFC 9421 ecdsa-p256-sha256 (raw 64-byte r||s) verification fails, @authority does not match configured base_url, or Content-Digest does not match wire octets. |
+| `AUT203` | `SIGNATURE_REPLAY` | 401 | `http` | `false` | Each request nonce must be unique per keyid within the replay window (minimum 180 seconds). |
+| `AUT204` | `CLOCK_SKEW` | 401 | `http` | `true` | Error object includes server_time (RFC 3339 UTC). The Node computes an in-memory clock offset without altering the OS clock and may retry once. |
+| `AUT205` | `FORBIDDEN` | 403 | `both` | `false` | Also returned when pairing is closed, an unapproved operation is invoked, or an operation is disabled by the disabled[] security kill-switch (default-deny). |
+| `AUT206` | `PAIRING_EXPIRED` | 410 | `http` | `false` | Returned when reveal or status polling targets an expired pairing_id, a commitment-mismatch-discarded pairing_id, or a pairing_id discarded after 3 mismatched confirmation-code attempts. |
+| `AUT207` | `NODE_STOPPED` | 403 | `http` | `false` | No new jobs may start while either Node-side or Server-side stopped is true. |
+| `CRP301` | `E2EE_REQUIRED` | 403 | `http` | `false` | Returned on production endpoints when policy requires E2EE and the request was sent in plaintext, or when the selected E2EE suite is disabled by disabled[]. The Node should re-run PUT /node/v{major}/e2ee. |
+| `CRP302` | `E2EE_UNSUPPORTED` | 501 | `http` | `false` | Returned when one side enforces policy=require against a peer with supported=false. |
+| `CRP303` | `E2EE_DECRYPT_FAILED` | 400 | `http` | `false` | Returned when the encrypted body is shorter than 81 bytes (65-byte enc + 16-byte GCM tag), AAD mismatches, or ciphertext is corrupted. |
+| `CRP304` | `E2EE_KEY_MISMATCH` | 409 | `http` | `true` | Triggered during key rotation when a peer uses a stale kid outside the grace period. Re-run PUT /node/v{major}/e2ee and retry. |
+| `ENC401` | `UNSUPPORTED_CHARSET` | 415 | `both` | `false` | Raw passthrough modes never fail with this error; it is returned only when explicit transcoding is requested for an unknown or unsupported charset. |
+| `ENC402` | `INVALID_ENCODING` | 422 | `both` | `false` | Returned only when strict transcoding is explicitly requested. For lossless transport, use encoding=base64 with raw bytes and charset=unknown or the declared IANA name. |
+| `JOB501` | `SEQUENCE_GAP` | 409 | `http` | `true` | Error object includes last_seq. The Node must resend missing events starting from last_seq + 1. |
+| `JOB502` | `MANIFEST_HASH_MISMATCH` | 409 | `both` | `false` | Node MUST refuse to execute jobs whose operation_hash differs from its declared manifest. |
+| `JOB503` | `RESOURCE_BUSY` | 409 | `both` | `true` | Applies to operations declaring an exclusive lock group (a 3-prefix name such as std.desktop.session or std.kvm.power) that is currently held by another session. |
+| `DAT601` | `DIGEST_MISMATCH` | 422 | `both` | `true` | Discard the unverified file and restart the transfer from byte offset 0. |
+| `DAT602` | `RANGE_NOT_SATISFIABLE` | 416 | `http` | `true` | Response includes Node-Offset (plaintext bytes received) so the Node can resume from the Server's actual received plaintext offset. Node-Range on /content always expresses plaintext byte offsets. |
+| `DAT603` | `PRECONDITION_FAILED` | 412 | `both` | `false` | Returned when std.fs.write specifies if_match and the existing file's SHA-256 differs. |
+| `DAT604` | `LIVE_GONE` | 410 | `http` | `false` | Node MUST stop sending frames to POST /node/v{major}/jobs/{id}/live upon receiving 410. |
+| `DAT605` | `INSUFFICIENT_STORAGE` | 507 | `http` | `false` | Returned when CAS deduplicated size plus pending upload reservations exceeds storage_max_bytes. Latest file versions are never auto-deleted. |
+| `OPS701` | `PATH_MISMATCH` | 400 | `result` | `false` | Used to reject symlink/junction escapes; in path_mode=native it is also returned when a Node rejects an ambiguous or relative native path. |
+| `OPS702` | `SYMLINK_FORBIDDEN` | 403 | `result` | `false` | Returned in result.error when symlink traversal is disallowed. |
+| `OPS703` | `STALE_CAPTURE` | 409 | `result` | `true` | Capture a new screenshot before retrying input. |
+| `OPS704` | `TARGET_OBSCURED` | 409 | `result` | `true` | Returned by desktop input operations when occlusion checks detect an overlapping window. |
+| `OPS705` | `OUT_OF_BOUNDS` | 400 | `result` | `false` | Applies to both window-targeted std.input.send and screen-targeted std.input.send_screen. |
+| `OPS706` | `SECURE_DESKTOP` | 403 | `result` | `false` | Node cannot capture or inject input while the OS displays a protected desktop. |
+| `OPS707` | `ELEVATION_FAILED` | 403 | `result` | `false` | Nodes MUST NOT silently elevate when standard-privilege execution fails. |
+| `OPS708` | `COMMAND_FAILED` | 200 | `result` | `false` | Reported in job result.error alongside output.exit_code. In POST /node/v{major}/jobs/{id}/result, report state="failed" with OPS708 in result.error and exit_code in result.output. |
+| `OPS709` | `UNSUPPORTED_OPERATION` | 501 | `both` | `false` | Returned when an operation is absent from the node manifest, platform-unsupported, or disabled by disabled[]. |
+| `SYS801` | `RATE_LIMITED` | 429 | `both` | `true` | Wait at least Retry-After seconds before retrying. Retry-After is covered by the response signature when present. |
+| `SYS802` | `QUOTA_EXCEEDED` | 429 | `result` | `false` | Generic error for Node-local quotas (e.g., AI inference billing, API credits, hardware duty cycle). Reported in result.error when the Node's quota or budget is exhausted. |
+| `SYS803` | `INTERNAL_ERROR` | 500 | `both` | `true` | Retry with exponential backoff up to 60 seconds with jitter. |
+| `SYS804` | `UNAVAILABLE` | 503 | `both` | `true` | Returned when the server or a bridged sub-device (target) is offline or restarting. |
+| `JOB504` | `JOB_TIMEOUT` | 408 | `result` | `true` | Job execution exceeded timeout_sec on the Node; the Node MUST terminate child processes and release held locks/inputs. |
+| `JOB505` | `JOB_CANCELLED` | 409 | `result` | `false` | Job execution was cancelled by Server or user request. |
+| `OPS710` | `DIR_NOT_EMPTY` | 409 | `result` | `false` | std.fs.delete refused because the target directory is not empty (non-recursive delete only). |
+| `OPS711` | `ROOT_DELETE_FORBIDDEN` | 403 | `result` | `false` | std.fs.delete refused because the target is a drive root, mount root, UNC share root, or volume root. |
+| `OPS712` | `ELEMENT_AMBIGUOUS` | 409 | `result` | `true` | The specified element_id matched multiple UI elements or the matched element is disabled. |
+| `OPS713` | `IMAGE_LIMIT_EXCEEDED` | 413 | `result` | `false` | Screenshot dimensions or total pixel count exceeded the limit (16384x16384 and 64M pixels). |
+| `OPS714` | `ALREADY_EXISTS` | 409 | `result` | `false` | Target already exists (e.g., std.fs.write with if_mode="create_only" or std.fs.mkdir without existing-ok). |
+
 ## 12. Composable Standard Operations (`std.*`)
 
 Nodes declare whichever subset of `std.*` they support — **no Node-type hardcoding**. Common types: `Rect {x,y,width,height}` (int physical pixels), `Point {x,y}`, `sha256: "sha256:<hex>"`, `path` (native or `/` separated; Windows `\\?\Volume{...}\` and UNC supported, ambiguous `\foo\bar` rejected).
@@ -589,34 +642,27 @@ Canonical machine-readable definitions (full JSON Schemas) are in [`operations.j
 | Operation | Risk | Exclusive | Idempotent | Summary |
 | --- | --- | --- | --- | --- |
 | `std.node.ping` | read | — | true | Returns `{"time": "..."}` |
-| `std.shell.exec` | destructive | — | false | Execute command (`command` ≤ 32 KiB, `cwd` ≤ 4 KiB, `elevated?`, `output_encoding?`: `"raw"` default or IANA charset / `"utf-8"`, `input_encoding?` reserved) |
-| `std.fs.list` | read | — | true | Max 2000 entries + `truncated`; optional `raw_name_base64` / `name_charset` for non-UTF-8 names |
-| `std.fs.read` | read | — | true | Stream via `/content`; `{size, sha256, charset?}` |
-| `std.fs.write` | write | — | false | Stream via `/content`; `if_match?` (`412 DAT603` on mismatch), `charset_hint?` |
-| `std.fs.delete` | destructive | — | false | Refuses drive roots and non-empty directories |
-| `std.desktop.windows` | read | — | true | `{"windows": [...]}` |
-| `std.desktop.screenshot` | read | `std.desktop.session` | false | Stream via `/content` (or `/live` when `live: true`); `capture_mode`: `auto` \| `wgc` \| `gdi` |
-| `std.desktop.elements` | read | — | true | `{"elements": [...]}` (max 500 elements) |
-| `std.desktop.window` | write | `std.desktop.session` | false | `focus` / `minimize` / `maximize` / `restore` / `close` / `move` / `resize` |
-| `std.input.send` | destructive | `std.desktop.session` | false | Window-scoped input; `capture_id` or `element_id` **MUST**; `actions` 1–100, wait sum ≤ 60s, `long_press` 50–30000 ms, `type_text` ≤ 4096 UTF-8 bytes, `paste` ≤ 256 KiB |
+| `std.node.info` | read | — | true | Returns runtime OS, arch, timezone, `default_charset`, `supported_charsets[]`, `software` |
+| `std.shell.exec` | destructive | — | false | Execute command (`command` ≤ 32 KiB, `cwd` ≤ 4 KiB, `shell?`, `args[]?`, `env?`, `stdin?`, `elevated?`, `output_encoding?`: `"raw"` default or IANA name / `cp932` / `ms932` / `"utf-8"`) |
+| `std.fs.list` | read | — | true | Max 2000 entries + `truncated` + optional `cursor`/`next_cursor`; optional `raw_name_base64` (unpadded base64url) / `name_charset` |
+| `std.fs.stat` | read | — | true | Single-entry metadata (`exists`, `kind`, `size`, `modified_at`, `sha256?`) |
+| `std.fs.read` | read | — | true | Stream via `/content`; optional `offset`/`length`/`max_bytes`/`content`; returns `{size, sha256, charset?}` |
+| `std.fs.write` | write | — | false | Stream via `/content`; `if_mode` (`create_only` default \| `if_match` \| `overwrite`), `if_match?` (`DAT603`), `charset_hint?`, `content?` |
+| `std.fs.mkdir` | write | — | false | Create directory (optional `parents: true`; fails with `OPS714` if exists when `parents: false`) |
+| `std.fs.move` | write | — | false | Atomically move/rename `src` → `dst` (`create_only` \| `overwrite`) |
+| `std.fs.delete` | destructive | — | false | Non-recursive delete; refuses drive/mount/volume roots (`OPS711`) and non-empty dirs (`OPS710`) |
+| `std.desktop.monitors` | read | — | true | List connected monitors (`index`, `rect`, `work_area`, `primary`, `dpi`, `scale_factor`, `rotation`) |
+| `std.desktop.windows` | read | — | true | `{"windows": [...]}` (optional `foreground`/`minimized`/`elevated`/`monitor`/`dpi`/`scale_factor`) |
+| `std.desktop.screenshot` | read | `std.desktop.capture` | false | Stream via `/content` (or `/live` when `live: true`); `window_id` XOR `screen` (omitting both defaults to `"screen"`); `format`: `png` \| `jpeg` \| `webp`; max `16384x16384` and `64M` px (`OPS713`) |
+| `std.desktop.elements` | read | — | true | `{"elements": [...], "truncated": bool}` (max 500 elements; optional `role`/`name`/`max_depth` filters) |
+| `std.desktop.window` | write | `std.desktop.session` | false | `focus` / `minimize` / `maximize` / `restore` / `close` (`force?`) / `move` (`x,y`) / `resize` (`width,height >= 1`) |
+| `std.input.send` | destructive | `std.desktop.session` | false | Window-scoped input; `window_id` + (`capture_id` or `element_id`) **MUST**; `actions` 1–100, combined wait ≤ 60s, `long_press` 50–30000 ms, `type_text` ≤ 4096 UTF-8 B, `paste` ≤ 256 KiB |
 | `std.input.send_screen` | destructive | `std.desktop.session` | false | **Separate permission/approval** for `screen` / `screen:all` / `monitor:n`; `capture_id` and monitor `Rect` bounds check **MUST**. Empty `window_id` defaulting to `"screen"` is **forbidden** |
-| `std.clipboard.get` | read | `std.desktop.session` | true | Max 256 KiB; `{text}` plus optional `data_base64` / `charset` |
-| `std.clipboard.set` | write | `std.desktop.session` | true | Max 256 KiB; `{text}` plus optional `data_base64` / `charset` |
-| `std.kvm.power` | destructive | `std.kvm.power` | false | Optional hardware power control (`on` / `off` / `reset` / `status`) for KVM/BMC/MCU |
+| `std.clipboard.get` | read | `std.desktop.session` | true | Max 256 KiB; `{text}` + optional `data_base64` / `charset` / `truncated`; **MUST** respect OS concealed/password-manager markers |
+| `std.clipboard.set` | write | `std.desktop.session` | true | Max 256 KiB; `text` XOR `data_base64` (`oneOf`) + optional `charset` |
+| `std.kvm.power` | destructive | `std.kvm.power` | false | Hardware power control (`on` / `off` / `reset` / `cycle` / `status`, optional `force` for `off`/`reset`/`cycle`, optional `boot_device`) |
 | `std.model.list` | read | — | true | Returns Node-local available models & capabilities (`{"models": [...]}`) |
-| `std.model.generate` | write | — | false | Generic inference/completion (`model`, `messages` / `prompt`, `params?`, `stream?`). Streams via `events`; **all quota, billing & concurrency enforced by the Node** (`SYS802` on exhaustion; open `result.usage` object) |
-
-### Path contract for `std.fs.*`
-
-See §7 ("Path contract for `std.fs.*` (`path_mode`)"). `path_mode: "posix"` is the default (Server strips `/nodes/<node_id>/` and passes `{path_mode, mount, path}`; Node resolves to the real path); `path_mode: "native"` is explicit-node pass-through (Node rejects ambiguous/relative paths with `OPS701` and enforces symlink/protected-path rules).
-
-### Key Clarifications for Operations
-
-- **Desktop / KVM / Shell composition**: A hardware KVM node can implement `std.desktop.screenshot` + `std.input.send_screen` + `std.kvm.power` without `std.shell.exec`. A PC node can implement `std.shell.exec` + `std.fs.*` + `std.desktop.*` + `std.input.send`. A hybrid node implements all of them.
-- **Model / AI Node independence**: Server imposes zero token-budget logic; each Node owns its API credentials, billing model, local concurrency, and model list, reporting arbitrary consumption metrics via `result.usage` (custom keys follow the 3-prefix rule).
-- **Input safety**: On error or cancellation during `std.input.send` / `std.input.send_screen`, Node **MUST** release any held keys and mouse buttons.
-- **`type_keys`**: ASCII printable + `\n`/`\t` only; `delay_ms` `0–200` (default `15`). Use `type_text` (Unicode) or `paste` (with optional `charset` + `data_base64`) for non-ASCII text.
-- **`exclusive` lock groups**: standard groups are `std.desktop.session` and `std.kvm.power`; developer/third-party groups MUST use `dev.*` / `x.*` names (§1.5).
+| `std.model.generate` | write | — | false | Generic inference/completion (`model`, `messages` XOR `prompt`, `params?`, `stream?`). Streams via `events` (`model_delta`); quota/billing owned by Node (`SYS802`; `result.usage` sibling of `output`) |
 
 ## 13. Machine-Readable Schema Bundle (`protocol.json`, `operations.json`, `errors.json`)
 
@@ -637,6 +683,7 @@ Every release tag `v<major>.<minor>.<patch>` of this repository ships the specif
 | `disabled[]` | Pinpoint kill-switch entries (empty initially); schema documented as `disabled_entry_schema` |
 | `security_advisories[]` | Public security advisories `SNP-SA-<year>-<NNN>` (empty initially); schema documented as `security_advisory_schema` |
 | `distribution_signature_note` | Ed25519 + `SHA256SUMS.txt` signing/auto-sync policy |
+| `wire_schemas` | Draft 2020-12 JSON Schemas for all endpoint payloads and wire envelopes (`$defs` + `endpoints`) |
 
 **`disabled[]` entry schema** (`disabled_entry_schema` in `protocol.json`):
 
@@ -668,7 +715,39 @@ Every release tag `v<major>.<minor>.<patch>` of this repository ships the specif
 - Releases SHOULD be signed with **Ed25519** and published with **`SHA256SUMS.txt`** (plus a detached Ed25519 signature over the release files) so implementations can verify updates.
 - Consumers that auto-sync MUST: (1) only follow **non-breaking minor/patch releases within the same protocol major**; (2) verify the Ed25519 signature and `SHA256SUMS.txt`; (3) apply `disabled[]` immediately (pinpoint default-deny); (4) **never auto-jump to a new major** (human switch required). Pre-release / draft releases MUST NOT be auto-synced.
 
-## 14. Reserved for Post-v0.1
+## 14. v0.1 Normative Clarifications (Wire & `std.*` Interoperability)
+
+- **`operation_hash` & `manifest_hash`**: `manifest_hash` is `"sha256:" + lowercase_hex(SHA-256(RFC 8785 JCS(exact_manifest_object_as_sent)))` (no default injection, no stripping unknown fields). `operation_hash` (and `PUT /manifest` response `operations[].hash`) is `"sha256:" + lowercase_hex(SHA-256(RFC 8785 JCS(exact_operation_object_as_sent)))`.
+- **HPKE AAD byte-level canonicalization**: LF (`0x0A`) delimited UTF-8 with NO trailing LF. Use uppercase HTTP `method` (`GET`/`PUT`/`POST`), lowercase `@authority` (`host[:non-default-port]`), raw target `path[?query]` with leading `/` (omit `?` when query is empty), unquoted `keyid` and `nonce`, trimmed raw `Node-E2EE` header value, decimal ASCII `status`, and empty string `""` lines when `node-range`/`content-range` are absent.
+- **Discovery, pairing & signature edge cases**: `GET /.well-known/suzume-node` does not require `Node-Protocol` and ignores it. Incompatible `protocol_versions` on `POST /pair` returns `426 TRN105`. Pre-reveal `GET /pair/{id}` returns `401 AUT201`; expired `pairing_id` returns `410 AUT206`. Confirmation code JCS uses nonces as unpadded base64url strings and keys as 4-member JWK (`crv`, `kty`, `x`, `y`). `"signature";req;key="sig1"` is omitted on responses to unsigned requests (`POST /pair`). `PUT /keys` uses independent `nonce` values on `sig1` and `sig2` (tracked per `keyid`; either failure returns `401 AUT202`; response binds `sig1`). `AUT204` retry MUST use a fresh `nonce` and recomputed `created`. Initial `GET /e2ee` before any `PUT` returns `mode: "plaintext"` when Server policy is `off`/`prefer` or `mode: "blocked"` when `require`.
+- **Jobs, events & `/content` / `/live` edge cases**: `POST /jobs/{id}/events` rejects batches containing gaps atomically (`409 JOB501`, no partial writes); `model_delta` uses `delta` (do not mix `data` and `delta` on the same event); `result` replay equality uses RFC 8785 JCS. `args.content.direction` is Node-perspective (`"upload"` = Node → Server, `"download"` = Server → Node). For 0-byte uploads, send `PUT /content` with empty body and `Node-Range: bytes */0` returning `204`. Un-ranged `GET /content` on a file > `chunk_max_bytes` returns `413 TRN103`. `frame_max_bytes` caps the entire E2EE plaintext live frame (`4B BE len + meta JSON + image bytes`). In E2EE live mode, `live_frame_meta.mime_type` MUST be set (`image/jpeg` | `image/png` | `image/webp`). `capture_id` is omitted only from terminal `live: true` job results and remains required per frame in `Node-Frame-Meta`. `POST /requests` returns `201` (new) or `200` (idempotent replay).
+- **Normalized coordinates & shell/overlay rules**: For `coord_mode: "normalized"`, map integer/number `n` in `0..1000` to pixel `clamp(floor(n * (size - 1) / 1000), 0, size - 1)` so `n = 1000` never hits `OPS705`. Exceeding the 60s combined input wait budget returns `OPS701`. On `std.shell.exec`, `shell: "direct"` runs `command` as executable with `args[]` as trailing arguments; `cp932`/`ms932` normalize reported `charset` to `"windows-31j"`. On `std.input.send` and `std.input.send_screen`, when `actor.overlay: true` cannot be shown, locked/secure desktops fail closed with `OPS706` and headless/KVM environments lacking overlay support fail closed with `OPS709`.
+- **Standalone `wire_schemas`**: `protocol.json`'s `wire_schemas` object is self-contained (all `$ref`s are relative `#/$defs/...`). Validate RFC 3339 UTC timestamps explicitly (regex enforced in `rfc3339_utc` as well as `format: "date-time"`).
+
+- **Forward compatibility**: Consumers MUST ignore unknown JSON fields and MUST NOT compile `operations.json` schemas with `additionalProperties: false`.
+- **Byte-length limits**: Caps described as UTF-8 bytes or raw bytes (`type_text` 4096 B, `command` 32 KiB, `cwd` 4 KiB, `clipboard` / `paste` 256 KiB) MUST be enforced on byte length, not Unicode code point count (`maxLength`).
+- **Path rules (`std.fs.*`)**: Mount roots are addressed with `"/"` or `"."`. In `path_mode: "native"`, `mount` is forbidden. Windows-specific filename prohibitions (`CON`/`PRN`/`AUX`/`NUL`/`COM1..9`/`LPT1..9`, trailing dots/spaces, ADS `:`, wildcards) apply only to mounts with `path_style: "windows"`. Reject traversal (`..`), control chars, and ambiguous/relative native paths with `OPS701`. `std.fs.write` defaults to `if_mode: "create_only"` (`O_CREAT|O_EXCL`, `OPS714` on collision); `if_mode: "if_match"` requires `if_match` (forbidden on `create_only`/`overwrite`); `overwrite` uses a same-filesystem `0600` temp file + `fsync` + atomic rename, cleaned up on failure/cancel.
+- **Process privilege & exit code (`std.shell.exec`)**: When `elevated: false` and the Node itself runs elevated, the Node MUST de-escalate to a standard user privilege/identity or fail with `OPS707` (never silently run elevated). Non-zero exit codes report `state: "failed"` with `OPS708` in `result.error` and `exit_code` in `result.output`. `output_encoding` matches case-insensitively and normalizes `cp932` / `ms932` to `windows-31j`.
+- **Desktop, lock separation & input (`std.desktop.*` / `std.input.*`)**: `std.desktop.screenshot` uses `exclusive: "std.desktop.capture"` so `live: true` streams do not block `std.input.send` (`std.desktop.session`). Supports cross-platform `capture_mode` / `actual_capture_mode` (`wgc`, `gdi`, `screencapturekit`, `pipewire`, `xshm`, `mediaprojection`, `replaykit`, `v4l2`, `ipmi`, `framebuffer`) and `coord_space` (`physical_virtual_desktop`, `logical_points`, `dp`, `framebuffer`). Enforces max `16384x16384` and `64M` pixels (`OPS713`). `output_schema` branches via `oneOf` (single capture vs `live: true`). `std.desktop.elements` returns `truncated: true` when > 500 elements exist. `std.desktop.window` requires `x`/`y` for `move` and `width`/`height` (`>= 1`) for `resize`. `std.input.send` requires non-empty `window_id` and `capture_id` or `element_id` (`OPS712` on ambiguous/disabled element). Held keys/mouse buttons MUST be released on error, cancellation, or job completion. Combined wait duration across `wait`, `long_press` (max `30000` ms), `drag`/`swipe`, and `type_keys` delays MUST NOT exceed 60s. Key names follow `$defs/canonical_key_names` (`OPS709` if unsupported).
+- **Clipboard & security**: `std.clipboard.set` accepts `text` XOR `data_base64` (`oneOf`). `std.clipboard.get` and `paste` MUST respect OS password-manager/concealed clipboard exclusion markers (`ExcludeClipboardContentFromMonitorProcessing`, `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`, `EXTRA_IS_SENSITIVE`).
+- **KVM & Model**: `std.kvm.power` supports `on`/`off`/`reset`/`cycle`/`status`, optional `boot_device`, `force` (restricted to `off`/`reset`/`cycle`), and `state: "transitioning"`. `std.model.generate` accepts `messages` (`minItems: 1`) XOR `prompt` (`oneOf`), streams via `model_delta` events, and reports `result.usage` as a sibling of `result.output`.
+- **Supporting schemas in `operations.json`**: `$defs` includes machine-readable schemas for `content_ref` (`args.content`), `manifest_mount`, `manifest_target`, `manifest_doc`, `actor`, `job_event`, `node_event`, and `canonical_key_names`.
+- **Error codes & scopes**: `TRN101`, `TRN103`, `TRN106`, `TRN107`, `AUT205`, `DAT601`, `DAT603`, and `SYS801` have `scope: "both"`. Added `JOB504` (`JOB_TIMEOUT`), `JOB505` (`JOB_CANCELLED`), `OPS710` (`DIR_NOT_EMPTY`), `OPS711` (`ROOT_DELETE_FORBIDDEN`), `OPS712` (`ELEMENT_AMBIGUOUS`), `OPS713` (`IMAGE_LIMIT_EXCEEDED`), and `OPS714` (`ALREADY_EXISTS`).
+
+## 15. Interoperability & Conformance Checklist (Independent Implementations)
+
+To ensure two independent codebases reading only this specification interoperate cleanly without out-of-band assumptions, both MUST satisfy:
+
+- **JWK thumbprint (`keyid` / `kid`)**: Compute RFC 7638 SHA-256 thumbprint over the exact UTF-8 JSON object with lexicographically sorted required members and no whitespace: `{"crv":"P-256","kty":"EC","x":"...","y":"..."}`. Encode unpadded base64url. Note that signing `keyid` hashes the signing key while `Node-E2EE` `kid` hashes the recipient `e2ee_key`.
+- **Dual-signature key rotation (`PUT /node/v0/keys`)**: Send both `sig1` (old `node_key`) and `sig2` (new `node_key`) in `Signature-Input` and `Signature` covering the same request components (`@method`, `@authority`, `@path`, `@query`, `content-digest`, `content-type`, `node-protocol`, `node-e2ee` when present).
+- **Timestamp validation**: Validate RFC 3339 UTC `date-time` strings explicitly (do not rely on validators that skip `format: "date-time"` by default).
+- **POSIX/macOS privilege de-escalation (`std.shell.exec`)**: When `elevated: false` and the Node runs as root/UID 0, it MUST drop privileges to an explicit non-root target user (e.g., configured `run_as_user` or session UID/GID) via `setgroups`/`setgid`/`setuid` before `exec`, or fail with `OPS707`. Never silently run elevated.
+- **`capture_id` TTL & invalidation (`std.desktop.screenshot`)**: Node MUST invalidate `capture_id` on window/monitor resize, move, DPI change, focus/secure-desktop transition, stop/disconnect, or TTL expiry (recommended 60s, max 300s). Subsequent input referencing an invalidated `capture_id` MUST return `409 OPS703`.
+- **Actor overlay fail-closed (`std.input.send`)**: When `actor.overlay: true` and the environment cannot display a visible indicator (e.g., headless session, locked desktop, or KVM path without overlay support), the Node MUST fail closed with `OPS706` or `OPS709` rather than silently injecting unindicated input.
+- **Wire schema validation**: Validate endpoint payloads against `protocol.json` `wire_schemas.endpoints` (Draft 2020-12) while ignoring unknown JSON fields for forward compatibility.
+
+
+## 16. Reserved for Post-v0.1
 
 - `/node/v0/streams` (WebRTC audio/video P2P with Server relay fallback)
 - WebSocket transport binding
