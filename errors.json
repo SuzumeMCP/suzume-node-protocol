@@ -250,8 +250,8 @@
       "scope": "http",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Error object includes last_seq. The Node must resend missing events starting from last_seq + 1.",
-      "description_ja": "エラーオブジェクトに last_seq を含めます。Nodeは last_seq + 1 から再送してください。"
+      "description_en": "Error object includes last_seq (the Server's last contiguous seq). The Node must resend missing events starting from last_seq + 1. Returned by POST /jobs/{id}/events for a gap within a batch (atomic rejection, no partial write) and by POST /jobs/{id}/result when result.last_seq exceeds the Server's last contiguous seq; events with seq greater than the accepted result's last_seq are also rejected with JOB501.",
+      "description_ja": "エラーオブジェクトに last_seq（Server が連続して受信済みの最後の seq）を含めます。Node は last_seq + 1 から欠落イベントを再送してください。POST /jobs/{id}/events のバッチ内欠番（原子的拒否・部分書き込みなし）と、result.last_seq が Server の連続受信済み seq を超える POST /jobs/{id}/result で返されます。受理済み result の last_seq を超える seq のイベントも JOB501 で拒否されます。"
     },
     {
       "code": "JOB502",
@@ -270,8 +270,8 @@
       "scope": "both",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Applies to operations declaring an exclusive lock group (a 3-prefix name such as std.desktop.session or std.kvm.power) that is currently held by another session.",
-      "description_ja": "std.desktop.session や std.kvm.power など、3プレフィックス規則の排他ロックグループを持つ操作が他セッションに占有されている場合に返されます。"
+      "description_en": "Applies to operations declaring an exclusive lock group (a 3-prefix name such as std.desktop.session or std.kvm.power) whose lock key (exclusive group, target_id ?? null) is currently held by another active job. The Server is authoritative: it does not deliver a job whose lock key is held and keeps it queued. A Node that still receives a contended job rejects the ack with accepted=false and error JOB503 (retryable); contention found after ack is reported as state=\"failed\" with result.error JOB503. See SPEC §7.",
+      "description_ja": "3プレフィックス規則の排他ロックグループ（std.desktop.session や std.kvm.power など）を持つ操作で、そのロックキー（排他グループ, target_id ?? null）が別の実行中ジョブに占有されている場合に返されます。判定の主体は Server で、占有中のロックキーのジョブは配送せずキューに残します。それでも競合ジョブを受け取った Node は ack を accepted=false・error JOB503（再試行可）で拒否し、ack 後に競合が判明した場合は state=\"failed\" の result.error に JOB503 を報告します。SPEC §7 参照。"
     },
     {
       "code": "DAT601",
@@ -290,8 +290,8 @@
       "scope": "http",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Response includes Node-Offset (plaintext bytes received) so the Node can resume from the Server's actual received plaintext offset. Node-Range on /content always expresses plaintext byte offsets.",
-      "description_ja": "応答ヘッダーに Node-Offset（受信済み平文バイト数）を含めます。Node はその平文オフセットから再開してください。/content の Node-Range は常に平文バイト位置を表します。"
+      "description_en": "Response includes Node-Offset, the plaintext byte offset the receiving side has already received and stored (the Server for Node → Server transfers, the Node for Server → Node transfers: the Node resumes from the Server's actual received plaintext offset), so the sender can resume from there. Node-Range uses the single grammar \"bytes <start>-<end>/<total>\" on /content in every direction and always expresses plaintext byte offsets.",
+      "description_ja": "応答ヘッダーに Node-Offset（受信側が既に受信・保存済みの平文バイト数。Node → Server では Server、Server → Node では Node が受信側）を含め、送信側はその平文オフセットから再開できます。/content の Node-Range は全方向で単一の文法 \"bytes <start>-<end>/<total>\" を使い、常に平文バイト位置を表します。"
     },
     {
       "code": "DAT603",
@@ -300,8 +300,8 @@
       "scope": "both",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when std.fs.write specifies if_match and the existing file's SHA-256 differs.",
-      "description_ja": "std.fs.write の if_match と既存ファイルのSHA-256が不一致の場合に返されます。"
+      "description_en": "Returned when std.fs.write specifies if_match (explicitly, or implied when if_match is supplied without if_mode) and the existing file's SHA-256 differs; also returned when the target does not exist in if_match mode.",
+      "description_ja": "std.fs.write の if_match（明示、または if_mode を省略して if_match だけを渡した場合は if_match モードとみなす）と既存ファイルの SHA-256 が不一致の場合に返されます。if_match モードで対象が存在しない場合も返されます。"
     },
     {
       "code": "DAT604",
@@ -330,8 +330,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Used to reject symlink/junction escapes; in path_mode=native it is also returned when a Node rejects an ambiguous or relative native path.",
-      "description_ja": "シンボリックリンク・ジャンクション脱出の拒否に使用します。path_mode=native では、Node が曖昧または相対のネイティブパスを拒否した場合にも返されます。"
+      "description_en": "Used to reject symlink/junction escapes; in path_mode=native it is also returned when a Node rejects an ambiguous or relative native path. Also returned for a relative cwd in std.shell.exec and for a std.fs.move whose destination is inside the source directory.",
+      "description_ja": "シンボリックリンク・ジャンクション脱出の拒否に使用します。path_mode=native では、Node が曖昧または相対のネイティブパスを拒否した場合にも返されます。std.shell.exec の相対 cwd と、移動先が移動元ディレクトリの配下にある std.fs.move でも返されます。"
     },
     {
       "code": "OPS702",
@@ -460,18 +460,28 @@
       "scope": "result",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Job execution exceeded timeout_sec on the Node; the Node MUST terminate child processes and release held locks/inputs.",
-      "description_ja": "Node 上のジョブ実行が timeout_sec を超過しました。Node は子プロセス群を終了し、保持しているロック・入力状態を解放しなければなりません。"
+      "description_en": "Job execution exceeded timeout_sec on the Node; the Node MUST terminate the job's process tree and release held locks/inputs. Reported as state=\"failed\" with result.error JOB504 and output.timed_out=true where the operation defines timed_out (e.g. std.shell.exec). timeout_sec counts execution only.",
+      "description_ja": "Node 上のジョブ実行が timeout_sec を超過しました。Node はジョブのプロセスツリーを終了し、保持しているロック・入力状態を解放しなければなりません。state=\"failed\"・result.error JOB504 で報告し、操作が timed_out を定義する場合（std.shell.exec など）は output.timed_out=true とします。timeout_sec は実行時間のみを数えます。"
     },
     {
       "code": "JOB505",
       "name": "JOB_CANCELLED",
       "http_status": 409,
-      "scope": "result",
+      "scope": "both",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Job execution was cancelled by Server or user request.",
-      "description_ja": "Server またはユーザーの要求によりジョブ実行がキャンセルされました。"
+      "description_en": "Job execution was cancelled by Server or user request. The Node MUST terminate the job's process tree and release held locks/inputs. A cancelled result MUST carry state=\"cancelled\" with result.error code JOB505. Also returned as the HTTP 409 error envelope by POST /jobs/{id}/ack when the job was cancelled before the ack was processed (cancel wins over ack).",
+      "description_ja": "Server またはユーザーの要求によりジョブ実行がキャンセルされました。Node はジョブのプロセスツリーを終了し、保持しているロック・入力状態を解放しなければなりません。キャンセル結果は state=\"cancelled\" と result.error のコード JOB505 を必須とします。ack 処理前にキャンセルされたジョブへの POST /jobs/{id}/ack でも HTTP 409 エラーエンベロープとして返されます（ack よりキャンセルが優先）。"
+    },
+    {
+      "code": "JOB506",
+      "name": "JOB_EXPIRED",
+      "http_status": 409,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned as the HTTP 409 error envelope by POST /jobs/{id}/ack when the job's ack_within_sec deadline has passed (expired before ack; eligible for redispatch). The Node MUST NOT begin execution.",
+      "description_ja": "POST /jobs/{id}/ack で、ジョブの ack_within_sec 期限を過ぎた（ack 前に期限切れとなり再配布可能になった）場合に HTTP 409 エラーエンベロープとして返されます。Node は実行を開始してはなりません。"
     },
     {
       "code": "OPS710",
@@ -520,8 +530,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Target already exists (e.g., std.fs.write with if_mode=\"create_only\", or std.fs.mkdir when the directory exists and parents is false).",
-      "description_ja": "対象が既に存在します（例: if_mode=\"create_only\" の std.fs.write、または parents が false で既存ディレクトリに対して行う std.fs.mkdir）。"
+      "description_en": "Target already exists: std.fs.write with if_mode=\"create_only\", std.fs.mkdir when the directory exists and parents is false (or a path component exists as a file), and std.fs.move when dst exists with create_only or overwrite (an existing directory dst is never replaced).",
+      "description_ja": "対象が既に存在します: if_mode=\"create_only\" の std.fs.write、parents が false で既存ディレクトリ（またはパス成分がファイル）に対する std.fs.mkdir、create_only または overwrite で dst が既存の std.fs.move（既存ディレクトリの dst は置き換えません）。"
     },
     {
       "code": "OPS715",
@@ -540,8 +550,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when the target does not exist: a file or directory for std.fs.stat/read/move/delete, an unknown window_id, an unknown monitor:n, or an unknown element_id. Protocol identifiers such as job_id or pairing_id use TRN106 instead.",
-      "description_ja": "対象が存在しない場合に返されます: std.fs.stat/read/move/delete のファイル・ディレクトリ、不明な window_id、不明な monitor:n、不明な element_id。job_id や pairing_id などのプロトコル識別子が不明な場合は TRN106 です。"
+      "description_en": "Returned when the target does not exist: a file or directory for std.fs.stat/read/move/delete, a missing parent directory for std.fs.mkdir with parents=false, an unknown window_id, an unknown monitor:n, or an unknown element_id. Protocol identifiers such as job_id or pairing_id use TRN106 instead.",
+      "description_ja": "対象が存在しない場合に返されます: std.fs.stat/read/move/delete のファイル・ディレクトリ、parents=false の std.fs.mkdir で親ディレクトリが無い場合、不明な window_id、不明な monitor:n、不明な element_id。job_id や pairing_id などのプロトコル識別子が不明な場合は TRN106 です。"
     },
     {
       "code": "OPS717",
@@ -550,8 +560,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when std.shell.exec cannot start the process (executable or shell not found, spawn failed). Distinct from OPS708, which reports a process that started and exited non-zero.",
-      "description_ja": "std.shell.exec がプロセスを起動できない場合（実行ファイルやシェルが見つからない、spawn 失敗）に返されます。起動後に非ゼロ終了した OPS708 とは区別します。"
+      "description_en": "Returned when std.shell.exec cannot start the process (executable or shell not found, spawn failed, or cwd does not exist or is not a directory). Distinct from OPS708, which reports a process that started and exited non-zero.",
+      "description_ja": "std.shell.exec がプロセスを起動できない場合（実行ファイルやシェルが見つからない、spawn 失敗、cwd が存在しない・ディレクトリでない）に返されます。起動後に非ゼロ終了した OPS708 とは区別します。"
     },
     {
       "code": "OPS718",
@@ -560,8 +570,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, system_action=\"lock_screen\", capture_mode=\"wgc\" on Linux, if_mode=\"if_match\" on a mount with supports_if_match=false, or a mime_type outside the mount's allowed_mime). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation.",
-      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、system_action=\"lock_screen\"、Linux での capture_mode=\"wgc\"、supports_if_match=false のマウントでの if_mode=\"if_match\"、マウントの allowed_mime 外の mime_type）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。"
+      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, system_action=\"lock_screen\", capture_mode=\"wgc\" on Linux, if_mode=\"if_match\" on a mount with supports_if_match=false, a mime_type outside the mount's allowed_mime, std.fs.read on a directory, an invalid or expired std.fs.list cursor, or a std.fs.move across different mounts/volumes). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation.",
+      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、system_action=\"lock_screen\"、Linux での capture_mode=\"wgc\"、supports_if_match=false のマウントでの if_mode=\"if_match\"、マウントの allowed_mime 外の mime_type、ディレクトリへの std.fs.read、不正または期限切れの std.fs.list cursor、マウント／ボリュームをまたぐ std.fs.move）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。"
     },
     {
       "code": "OPS719",

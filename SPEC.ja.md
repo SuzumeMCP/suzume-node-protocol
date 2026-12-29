@@ -121,6 +121,17 @@ RFC 準拠を保ちつつ **Shift-JIS / CP932 / EUC-JP / ISO-2022-JP / UTF-16LE 
 
 WebSocket トランスポートと汎用 `io` チャンネルは **v0.1 以降へ予約**です。
 
+### ロングポーリングの `wait` クエリパラメータ
+
+`GET /node/v0/pair/{id}`・`GET /node/v0/jobs`・`GET /node/v0/requests/{id}` は任意のクエリパラメータ `?wait=<sec>`（ロングポーリング）を受け付けます:
+
+- `<sec>` は秒単位の整数で `0..poll_wait_sec`（既定 `0` = 即時返却）。整数でない値や負の値は `400 TRN101` を返します。
+- 広告された `poll_wait_sec` より大きい値は **クランプ**して `poll_wait_sec` として扱います（エラーにしない）。
+- Server は対象の状態が変わるまで（`/jobs` はジョブまたはキャンセルが届く、`/pair/{id}` はペアリング状態が変わる、`/requests/{id}` は依頼が resolved・expired・cancelled になる）または待ち時間が尽きるまでリクエストを保持し、その時点の状態を返します。
+- 待ち時間切れの応答: `/jobs` は `204`（配送するものなし）、`/pair/{id}` は現在の状態（例: `pending`）で `200`、`/requests/{id}` は現在の状態（例: `pending`）で `200`。
+- Server 自身のリクエストタイムアウトは `poll_wait_sec` より長くする MUST（§6）。`wait` は `@query` 署名コンポーネントの対象です（§4）。
+- `wait` を受け付けるのはこの 3 つの GET のみで、他のエンドポイントは無視します。
+
 ## 3. Discovery・ペアリング・鍵管理
 
 フロー: `discovery → pair → reveal → 人がコード確認・承認 → e2ee → heartbeat & manifest → jobs`。
@@ -525,7 +536,11 @@ Server から Node への能動疎通確認はジョブ操作 `std.node.ping` �
   - 各 doc は UTF-8 本文の `hash`（`sha256`）を持つ。Server は検証・再計算し、承認を `(doc id, hash)` 単位で管理する。
   - **内容が 1 文字でも変わったら `pending` に戻り、人の再承認まで再隔離される。**
   - doc の承認／拒否状態は `GET /node/v0/manifest` の `docs[].status`（`approved` | `pending` | `rejected`）で返る。
-- **`exclusive`**: 同じ `exclusive` ロックグループを持つ操作は同時 1 セッションのみ。v0.1 標準グループは `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`（`target_id` がある場合は target スコープ）。完了・キャンセル・オフラインで即時解放、無操作 **30 秒**（実行中の `events`/`heartbeat` で延長）で解放。競合は `409 JOB503`。
+- **`exclusive`**: 同じ `exclusive` ロックグループを持つ操作は同時 1 セッションのみ。v0.1 標準グループは `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`。
+  - **ロックキー**: `(排他グループ, target_id ?? null)`。`target_id` があるジョブはその target スコープを、無いジョブは Node 既定スコープ（`null`）を占有します。異なる target スコープ同士（`null` と具体的な target を含む）は競合しません。
+  - **誰がどこで拒否するか（Server が主体、Node は防御）**: Server は別の実行中ジョブがロックキーを占有しているジョブを配送（リース）してはならず（MUST NOT）、待機中のジョブは Server のキューに `queued` のまま残り、解放時に配送されます。同じロックキーの 2 ジョブを 1 つの Node へ同時に配送してもなりません。防御として（Server の状態喪失時など）、既に同じロックキーをローカルで保持している Node がそのジョブを受け取った場合は `ack` を `{"accepted": false, "error": {"code": "JOB503", "name": "RESOURCE_BUSY", "retryable": true}}` で拒否 MUST。ジョブを受理した後に競合が判明した場合は `state: "failed"`・`result.error` `JOB503` で報告します。`JOB503` をジョブ配送時の素の HTTP エラーとして返すことはありません。
+  - **ライブ配信はロックを保持する**: `live: true` の `std.desktop.screenshot` はストリーム全体にわたって `std.desktop.capture` を保持します（ジョブ終了まで: `live_gone`・キャンセル・`max_frames`・エラー）。v0.1 にライブ専用のロックグループはありません: 同じロックキーの他の `std.desktop.screenshot` は Server のキューで待機し（または Node の防御で `JOB503`）、ストリーム終了まで実行されませんが、`std.desktop.session` の操作（`std.input.*`・`std.clipboard.*`・`std.desktop.window`）はブロックされません。
+  - **解放とアイドル期限（リース）**: ロックはジョブ完了（result 受理）・キャンセル・Node のオフライン（`offline_stop_sec`）で即時解放されます。それ以外はロック保持ジョブが実行中である限り保持され、**30 秒**のアイドルタイマーは**ロック保持ジョブ自身の活動** — 受理された `events` バッチ、`/content` チャンク、`/live` フレーム — によってのみリセットされます。heartbeat はアイドルタイマーを延長しません（Node の heartbeat も、その中の `running_jobs` も同様）。その活動が無いまま 30 秒経過するとロックのリースが失効し、Server はロックを解放してジョブを `unknown`（`ack` 後の音信不通、自動再実行は MUST NOT）にします。リース失効で `unknown` になったジョブに後から届いた `result` も、その終了状態として受理されます。
 
 ### `std.fs.*` のパス契約（`path_mode`）
 
@@ -539,7 +554,7 @@ Server から Node への能動疎通確認はジョブ操作 `std.node.ping` �
 
 ### GET /node/v0/jobs?wait=30
 
-ジョブ・キャンセルがない場合は `204`。
+ジョブ・キャンセルがない場合は `204`。`?wait=<sec>` は §2 のロングポーリングパラメータで、待ち時間切れで配送するものが無ければ Server は `204` を返します。
 
 ```json
 {
@@ -561,9 +576,17 @@ Server から Node への能動疎通確認はジョブ操作 `std.node.ping` �
 
 Node は `operation_hash` が手元の manifest と一致しないジョブを拒否必須（`JOB502`）。
 
+- **`ack_within_sec`**（整数 `1..300`）: 配送時（そのジョブを載せた `GET /jobs` の応答）から Node が `POST /ack` するまでの秒数。Server はこの期限が切れるまでジョブを再配送してはなりません（MUST NOT）。期限までに ack されないジョブは **`ack` 前の期限切れ**となり、再配送可能になります（下記 `POST /ack`）。
+- **`timeout_sec`**（整数 `1..86400`）: 秒単位の実行時間上限。数えるのは実行時間のみ — `204` の ack 後に Node がジョブを開始してから — で、キュー待ちや ack 待ちは含みません。期限超過時、Node はジョブのプロセスツリーを終了し、保持しているロック・入力を解放して、`state: "failed"`・`result.error` `JOB504` で報告します（操作が `timed_out` を定義する場合は `output.timed_out: true`）。
+
 ### POST /node/v0/jobs/{id}/ack
 
-引き受け `{"accepted": true}`、または拒否 `{"accepted": false, "error": {"code": "OPS709", "name": "UNSUPPORTED_OPERATION", "retryable": false}}`。成功時 `204`、既にキャンセル／期限切れ時は `409`。**`204` を受け取る前に実行開始してはならない。**
+引き受け `{"accepted": true}`、または拒否 `{"accepted": false, "error": {"code": "OPS709", "name": "UNSUPPORTED_OPERATION", "retryable": false}}`。成功時 `204`。**`204` を受け取る前に実行開始してはならない。**
+
+- ack を受け付けられない場合は HTTP エラーエンベロープ付きの `409`:
+  - `409 JOB505 JOB_CANCELLED` — ack の処理前にジョブがキャンセルされた場合（同じ `GET /jobs` 応答の `cancel[]` によるキャンセルを含む）。**キャンセルが ack に優先します**。Node は実行を開始してはなりません。
+  - `409 JOB506 JOB_EXPIRED` — ack の到着前に `ack_within_sec` の期限が過ぎた場合（`ack` 前の期限切れで再配送可能）。Node は実行を開始してはなりません。
+- 検証上の拒否は `{"accepted": false, "error": {...}}`（例: `OPS709`・`JOB502`・`JOB503`・`TRN101`・`AUT207`）。
 
 ### POST /node/v0/jobs/{id}/events
 
@@ -582,8 +605,17 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 
 - `seq` はジョブごとに `1` から開始。重複 `seq` は無視（べき等）。
 - 欠番時は `last_seq` 付きで **`409 JOB501`**（`SEQUENCE_GAP`）。Node は `last_seq + 1` から再送する。
-- `stream`: `stdout` | `stderr`。
-- Server 保存領域の上限超過時は**古い `seq` を head-drop** し `truncated: true` を設定。非コマンドの構造化結果を黙って全消去してはならない（超過時は `TRN103` で明示拒否）。
+- `stream`: `stdout` | `stderr`。`output` イベントでは必須、他の型では無視。
+- **型ごとのイベントフィールド**（`$defs/job_event`）:
+
+| `type` | 必須フィールド | 使うフィールド | 規則 |
+| --- | --- | --- | --- |
+| `output` | `seq`, `type`, `stream`, `data` | `encoding`, `charset`, `charset_source`, `data` | `encoding: "utf8"` は `data` が既にデコード済みの UTF-8 テキスト、`encoding: "base64"` は `charset`（と `charset_source`）で表される生バイトの base64。`encoding` 省略は `utf8`。 |
+| `progress` | `seq`, `type` | `current`, `total`, `message` | `current`/`total` は操作定義の単位（バイト・件数、`total` が 100 なら % ポイント）の非負数で、固定単位はありません。`total` は不明時は省略（または `0`）可。`total > 0` のとき `current` は `total` を超えてはなりません。`message` は任意の人が読む進捗テキスト。 |
+| `log` | `seq`, `type` と `message` または `data` のちょうど一方 | `message`（UTF-8 ログ行）または `data`（生バイトなら `encoding`/`charset`/`charset_source` も） | `message` と `data` の併用は不可。空の log イベントは無効。 |
+| `model_delta` | `seq`, `type`, `delta` | `delta`, `finish_reason` | `delta` は増分のテキストチャンク（`data`・`message` は使わない）。`finish_reason`（非空。例: `stop`, `length`, `content_filter`, `tool_calls`）は生成の最後の `model_delta` イベントに付け、`finish_reason` を持つイベントの後に `model_delta` は続きません。`seq` 順に全 `delta` を連結したものが、最終 `result.output` で報告される生成テキストです。 |
+
+- Server 保存領域の上限超過時は**古い `seq` を head-drop** し、Server 自身のジョブ記録に **Server 側**のフラグ `server_truncated: true` を記録します。`server_truncated` は Server が所有し、Node 報告の `result.truncated` には決して書き込みません。非コマンドの構造化結果を黙って全消去してはならない（超過時は `TRN103` で明示拒否）。
 - キャンセル時、受信済みイベントは保持され、Node は最終バッファ分を送信してから `result` を提出してよい（MAY）。
 
 ### POST /node/v0/jobs/{id}/result
@@ -600,6 +632,13 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 
 - `usage` は Node 報告の消費量用**任意オープンオブジェクト**（トークン・クレジット・API 回数・時間・コスト等）。予約コアキーは `unit`, `input`, `output`、**カスタムキーは 3 プレフィックス規則必須**（例: `"x.io.github.alice.cost_usd": 0.02`）。Server は AI 固有の課金スキーマを強制しない。
 - 同一ペイロードの再送は `204`、別内容は `409 TRN107`。
+- **`last_seq` とイベント／result の順序**: `last_seq` は Node がそのジョブで生成した最大の `seq`（無ければ `0`）。Server はイベント `1..last_seq` が連続してすべて受信済みのときだけ result を受理します。`result.last_seq` が Server の連続受信済み `seq` を超える（イベントが輸送中または欠落）場合、Server は自身の `last_seq` を載せた `409 JOB501` で result を原子的に拒否します。Node は欠落イベントを `last_seq + 1` から再送し、同じ result を再提出します。result 受理後、`result.last_seq` を超える `seq` のイベントを含む `POST /events` バッチは（受信済みの重複 `seq` は従来どおり無視）受理済み `last_seq` を載せた `409 JOB501` で原子的に拒否されます。
+- **`truncated`（Node 報告）**: `true` は Node がそのジョブで生成したイベントをすべては配送しなかった（Node 自身のイベントバッファの破棄や送出停止）ことを意味します。イベント配送だけの話で、操作出力とは別です: `std.shell.exec` の `output.truncated` はペイロードの切り詰めを表し、Server 側の head-drop は別に `server_truncated` として記録されます（`POST /events`）。省略または `false` は全イベント送信済み。
+- **終了状態ごとのエラー規約**:
+  - `succeeded`: `error` を省略 MUST。
+  - `failed`: `error` が必須。タイムアウトは `state: "failed"`・`result.error` `JOB504`・（操作が `timed_out` を定義する場合は）`output.timed_out: true` で報告します（例: `std.shell.exec`）。起動後に非ゼロ終了したプロセスは `state: "failed"`・`OPS708`。
+  - `cancelled`: `error` が必須で `code = JOB505`（`JOB_CANCELLED`）。Node はジョブのプロセスツリーを終了し、保持しているロック・入力を解放 MUST。
+  - `unknown`: `error` を省略 MUST。Node は ack 済みジョブの結果を判断できない場合（例: 実行中に Node プロセスが再起動した）に `state: "unknown"` を提出します。Server もロックのリース失効時にジョブを `unknown` にします（§7）。Server は**自動再実行してはなりません**（MUST NOT）。
 - ジョブ状態: `awaiting_approval → queued → leased → running`（`running ⇄ input_required`）。終了状態: `succeeded` | `failed` | `cancelled` | `unknown`。
 - `ack` 前の期限切れは再配布可。`ack` 後の音信不通は `unknown`（**自動再実行禁止 MUST NOT**）。
 
@@ -609,13 +648,17 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 
 `args.content: {direction, size, sha256, mime_type}` で参照（`mime_type` に `charset=...` 付与可）。大容量ファイルを base64 化しない。
 
+- **`args.content.direction` は Server 視点**: `"download"` = Server が Node からダウンロードする（Node → Server。`std.fs.read` は `"download"`）、`"upload"` = Server が Node へアップロードする（Server → Node。`std.fs.write` は `"upload"`）。例: `std.fs.read` → `{"direction": "download", ...}`、`std.fs.write` → `{"direction": "upload", ...}`。
+
 - 平文時: `application/octet-stream`（または申告 MIME）。E2EE 時: チャンクごとに暗号化。
 - 1 リクエスト最大平文サイズ: `chunk_max_bytes`（`8 MiB`、HPKE +81B 前）。
-- **`Node-Range`（平文バイト範囲）**: E2EE 有無に依存せず常に**平文バイト位置**で表現する:
-  - `PUT /content` リクエスト: `Node-Range: bytes <start>-<end>/<total>`（途中 `202`、最終チャンク `204`）。
-  - `GET /content` リクエスト: `Node-Range: bytes=<start>-<end>`（単一レンジ、RFC 9110 形式。片側省略可: `bytes=0-`, `bytes=-1024`）。
+- **`Node-Range`（平文バイト範囲）**: 方向・リクエスト・応答のすべてで単一の文法 `Node-Range: bytes <start>-<end>/<total>` を使います。`start` と `end` は両端を含む 0 始まりの平文バイト位置で `0 <= start <= end < total`、`<total>` は平文全体の長さ（ファイルサイズ。範囲付き `std.fs.read` のスライス転送ではスライスの長さ）。E2EE 有無に依存せず常に**平文バイト位置**で表現します。
+  - 長さ 0 のコンテンツ（`total = 0`）: 範囲部分は `*` — 空ボディの `Node-Range: bytes */0` で `204`。`*` は total が `0` のときだけ有効。
+  - `PUT /content` リクエスト: `Node-Range` は全チャンクで**必須**（単一チャンクのアップロードも含む）。`bytes <start>-<end>/<total>` がこのチャンクの平文範囲。途中 `202`、最終チャンク `204`。
+  - `GET /content` リクエスト: `Node-Range: bytes <start>-<end>/<total>` でその 1 つの平文スライスを要求する（total は既知のファイルサイズ、例: `args.content.size`）。`Node-Range` が無ければファイル全体を要求（平文時 `200 OK`。`chunk_max_bytes` 超のファイルは `413 TRN103`、§14）。
   - `GET /content` 応答: `Node-Range: bytes <start>-<end>/<total>` で配信した平文スライスを返す。
-- 再開: `HEAD` が受信済み平文位置 `Node-Offset` を返す。不正オフセットは `Node-Offset` 付き `416 DAT602`。
+- **再開と `HEAD`**: `HEAD /content` は空ボディの `200` とヘッダー `Node-Offset: <n>` を返します。`<n>` はそのジョブのコンテンツ転送で**受信側が既に受信・保存済みの平文バイト数**です: Node → Server 転送（`std.fs.read`、direction `download`）では受信側は Server、Server → Node 転送（`std.fs.write`、direction `upload`）では受信側は Node。送信側はそのオフセットから再開します（`Node-Offset` より前は保存済み）。`HEAD` はべき等で任意: オフセット 0 から始める転送に `HEAD` は不要で、再開する送信側が最初に呼んでもよい（MAY）。
+- **不正レンジ**: 文法上は正しいが満たせない `Node-Range` — 受信済み平文オフセットより先から始まる `PUT` チャンク（穴あき）、`total` を超える `PUT`、宣言したコンテンツサイズと異なる `total`、`start >= size` の `GET` — は `416 DAT602` と応答ヘッダー `Node-Offset`（送信側が再開できるオフセット。EOF を越える `GET` ではコンテンツサイズ、不正な `PUT` では受信側が受信済みの平文オフセット）を返します。
 - **ダウンロード（`GET /content`）**:
   - **平文モード**: `206 Partial Content`（`Content-Range`＋`Node-Range`）、または全文読みで `200 OK`。
   - **E2EE モード**: Server は**必ず `200 OK`**（`206` 禁止）、`Content-Length` は暗号文長（平文長 + 81B）、応答ヘッダーは `Node-Range`＋`Node-E2EE`。HTTP `Range`/`Content-Range` は不使用。
@@ -655,14 +698,20 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 ```
 
 - `request_key` は `node_id` ごとにべき等（同内容は同 `request_id`、別内容は `409 TRN107`）。
-- `type`: `approval` | `input`（`input` は `input_schema` を渡し、解決応答に `value` を含む）。
+- `type`: `approval` | `input`。`input` は `input_schema` を必須とし `options` を含めてはならず、解決応答に `value` を含みます。`approval` は `options`（1 件以上）を必須とし `input_schema` を含めてはなりません。違反は `400 TRN101`。
+- `options[]`（approval のみ）: 各選択肢は `id`（リクエスト内で一意）、`kind`、`label` を持ちます。allow 選択肢（`allow_once` または `allow_session`）を少なくとも 1 つ、reject 選択肢（`reject_once` または `reject_always`）を少なくとも 1 つ含める MUST。無ければ `400 TRN101`。
+  - `allow_once`: この依頼だけ許可。`allow_session`: 同じ `session.id` について同じ承認スコープ `(requester_id, node_id, operation, resource)` をセッション終了または取り消しまで許可 — 別セッションや別スコープには決して及ばない。`session` が無ければ `allow_once` と同じ。`reject_once`: この依頼を拒否。`reject_always`: 同じセッション・同じ要求者についてその承認スコープを取り消しまで拒否。
 - `timeout_sec`: 既定 `600`（範囲 `60–86400`）。
 - **承認スコープ**: Server 側の時限承認は **`(requester_id, node_id, operation, resource)`** 単位に限定必須（**MUST**）。
 - 呼び出し主体 ID は Server 設定側で付与し、リクエスト本文の自己申告を信用しない。
 
 ### GET/DELETE /node/v0/requests/{id}?wait=30
 
-`{"state": "resolved", "option_id": "ok"}`（`type: "input"` では `value`）を返す。`state`: `pending` | `resolved` | `expired` | `cancelled`。明示的な許可選択肢以外はすべて拒否扱い必須（**MUST**）。`DELETE` で取り下げ（`204`）。
+approval には `{"state": "resolved", "option_id": "ok"}`、`type: "input"` には `{"state": "resolved", "value": ...}` を返します。`state`: `pending` | `resolved` | `expired` | `cancelled`。`?wait=` は §2 のロングポーリングパラメータで、待ち時間切れでは Server は現在の状態（例: `pending`）で `200` を返します。`timeout_sec` の経過で pending の依頼は `expired` になり、終了状態は二度と変わりません。`GET` はべき等で、`resolved`・`expired`・`cancelled` の依頼への再取得は毎回同じ終了応答を返します。
+
+- **approval の回答**: `type: "approval"` で `state: "resolved"` のとき `option_id` は必須で、その依頼の `options[].id` のいずれかに一致 MUST。`type: "approval"` では、`option_id` が欠落・未知、または allow でない（`reject_*`）選択肢を指す解決応答はすべて拒否扱い MUST。
+- **input の回答**: `type: "input"` の解決応答は `value`（`input_schema` に従う人の回答）を運び、`option_id` は含みません。allow 選択肢の規則は `type: "approval"` のみに適用され、input の回答には適用されません。
+- **`DELETE`**: `pending` の依頼を取り下げると `204`、状態は `cancelled`。既に終了した依頼（`resolved`・`expired`・`cancelled`）への `DELETE` はべき等な `204` で状態を変えません（依頼を再び開いたり回答を消したりしない）。未知の `request_id` は `404 TRN106`。
 
 ### POST /node/v0/events
 
@@ -707,7 +756,7 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 | 操作固有 | `OPS7xx` | パス、symlink、キャプチャ、座標範囲、昇格、終了コード、OS・アクセス・パラメータエラー |
 | システム・クォータ | `SYS8xx` | レート制限（`429`）、Node 固有クォータ、5xx |
 
-### 11.1 エラーコード一覧（全54件）
+### 11.1 エラーコード一覧（全55件）
 
 | Code | Name | HTTP | Scope | Retry | 説明 |
 | --- | --- | --- | --- | --- | --- |
@@ -731,15 +780,15 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 | `CRP304` | `E2EE_KEY_MISMATCH` | 409 | `http` | `true` | 鍵交換中に古い kid で暗号化され、猶予期間（既定 300 秒。相手が新しい e2ee_key を公開してから）を過ぎていた場合に返されます。PUT /node/v{major}/e2ee をやり直して再試行してください。 |
 | `ENC401` | `UNSUPPORTED_CHARSET` | 415 | `both` | `false` | 生バイト透過モードでは発生しません。明示的なUTF-8変換などにおいて未対応charsetが指定された場合にのみ返されます。 |
 | `ENC402` | `INVALID_ENCODING` | 422 | `both` | `false` | 厳密な文字コード変換が明示要求された場合のみ返されます。無損失転送では encoding=base64 で生バイトを保持してください。 |
-| `JOB501` | `SEQUENCE_GAP` | 409 | `http` | `true` | エラーオブジェクトに last_seq を含めます。Nodeは last_seq + 1 から再送してください。 |
+| `JOB501` | `SEQUENCE_GAP` | 409 | `http` | `true` | エラーオブジェクトに last_seq（Server が連続して受信済みの最後の seq）を含めます。Node は last_seq + 1 から欠落イベントを再送してください。POST /jobs/{id}/events のバッチ内欠番（原子的拒否・部分書き込みなし）と、result.last_seq が Server の連続受信済み seq を超える POST /jobs/{id}/result で返されます。受理済み result の last_seq を超える seq のイベントも JOB501 で拒否されます。 |
 | `JOB502` | `OPERATION_HASH_MISMATCH` | 409 | `both` | `false` | Node は operation_hash が手元 manifest の宣言と一致しないジョブを実行してはいけません。operation_hash は送信されたそのままの operation オブジェクトの RFC 8785 JCS に対する SHA-256 です（§14）。heartbeat の manifest_hash ではなく操作単位のハッシュです。 |
-| `JOB503` | `RESOURCE_BUSY` | 409 | `both` | `true` | std.desktop.session や std.kvm.power など、3プレフィックス規則の排他ロックグループを持つ操作が他セッションに占有されている場合に返されます。 |
+| `JOB503` | `RESOURCE_BUSY` | 409 | `both` | `true` | 3プレフィックス規則の排他ロックグループ（std.desktop.session や std.kvm.power など）を持つ操作で、そのロックキー（排他グループ, target_id ?? null）が別の実行中ジョブに占有されている場合に返されます。判定の主体は Server で、占有中のロックキーのジョブは配送せずキューに残します。それでも競合ジョブを受け取った Node は ack を accepted=false・error JOB503（再試行可）で拒否し、ack 後に競合が判明した場合は state="failed" の result.error に JOB503 を報告します。SPEC §7 参照。 |
 | `DAT601` | `DIGEST_MISMATCH` | 422 | `both` | `true` | 未検証ファイルを破棄し、オフセット0から再転送してください。 |
-| `DAT602` | `RANGE_NOT_SATISFIABLE` | 416 | `http` | `true` | 応答ヘッダーに Node-Offset（受信済み平文バイト数）を含めます。Node はその平文オフセットから再開してください。/content の Node-Range は常に平文バイト位置を表します。 |
-| `DAT603` | `PRECONDITION_FAILED` | 412 | `both` | `false` | std.fs.write の if_match と既存ファイルのSHA-256が不一致の場合に返されます。 |
+| `DAT602` | `RANGE_NOT_SATISFIABLE` | 416 | `http` | `true` | 応答ヘッダーに Node-Offset（受信側が既に受信・保存済みの平文バイト数。Node → Server では Server、Server → Node では Node が受信側）を含め、送信側はその平文オフセットから再開できます。/content の Node-Range は全方向で単一の文法 "bytes <start>-<end>/<total>" を使い、常に平文バイト位置を表します。 |
+| `DAT603` | `PRECONDITION_FAILED` | 412 | `both` | `false` | std.fs.write の if_match（明示、または if_mode を省略して if_match だけを渡した場合は if_match モードとみなす）と既存ファイルの SHA-256 が不一致の場合に返されます。if_match モードで対象が存在しない場合も返されます。 |
 | `DAT604` | `LIVE_GONE` | 410 | `http` | `false` | 410 を受け取ったら、Node は POST /node/v{major}/jobs/{id}/live への送信を停止しなければなりません。 |
 | `DAT605` | `INSUFFICIENT_STORAGE` | 507 | `http` | `false` | このコンテンツの受け入れ先の空き容量が足りず、アップロードを受け付けられない場合（ストレージ容量の上限超過）に返されます。総コンテンツ保存容量の上限を設ける Server は discovery の limits.storage_max_bytes で広告し、上限が既知の場合はこのエラーオブジェクトに storage_max_bytes を含めます。既存のコンテンツを空き容量のために自動削除してはいけません（MUST NOT）。 |
-| `OPS701` | `PATH_MISMATCH` | 400 | `result` | `false` | シンボリックリンク・ジャンクション脱出の拒否に使用します。path_mode=native では、Node が曖昧または相対のネイティブパスを拒否した場合にも返されます。 |
+| `OPS701` | `PATH_MISMATCH` | 400 | `result` | `false` | シンボリックリンク・ジャンクション脱出の拒否に使用します。path_mode=native では、Node が曖昧または相対のネイティブパスを拒否した場合にも返されます。std.shell.exec の相対 cwd と、移動先が移動元ディレクトリの配下にある std.fs.move でも返されます。 |
 | `OPS702` | `SYMLINK_FORBIDDEN` | 403 | `result` | `false` | シンボリックリンク経由の操作が禁止されている場合に result.error で返されます。 |
 | `OPS703` | `STALE_CAPTURE` | 409 | `result` | `true` | 入力をやり直す前に最新のスクリーンショットを取得してください。 |
 | `OPS704` | `TARGET_OBSCURED` | 409 | `result` | `true` | 重なり検査によって対象座標が他ウィンドウに隠れていることが検出された場合に返されます。 |
@@ -752,17 +801,18 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 | `SYS802` | `QUOTA_EXCEEDED` | 429 | `result` | `false` | AI推論の課金・APIクレジット・ハードウェア制限など、Node固有クォータ超過時の汎用エラーです。Node 側のクォータ・予算を使い切った場合に result.error で報告されます。 |
 | `SYS803` | `INTERNAL_ERROR` | 500 | `both` | `true` | ジッター付きの指数バックオフ（最大60秒）で再試行してください。 |
 | `SYS804` | `UNAVAILABLE` | 503 | `both` | `true` | Server、またはブリッジ配下の子機器（target）がオフライン・再起動中の場合に返されます。 |
-| `JOB504` | `JOB_TIMEOUT` | 408 | `result` | `true` | Node 上のジョブ実行が timeout_sec を超過しました。Node は子プロセス群を終了し、保持しているロック・入力状態を解放しなければなりません。 |
-| `JOB505` | `JOB_CANCELLED` | 409 | `result` | `false` | Server またはユーザーの要求によりジョブ実行がキャンセルされました。 |
+| `JOB504` | `JOB_TIMEOUT` | 408 | `result` | `true` | Node 上のジョブ実行が timeout_sec を超過しました。Node はジョブのプロセスツリーを終了し、保持しているロック・入力状態を解放しなければなりません。state="failed"・result.error JOB504 で報告し、操作が timed_out を定義する場合（std.shell.exec など）は output.timed_out=true とします。timeout_sec は実行時間のみを数えます。 |
+| `JOB505` | `JOB_CANCELLED` | 409 | `both` | `false` | Server またはユーザーの要求によりジョブ実行がキャンセルされました。Node はジョブのプロセスツリーを終了し、保持しているロック・入力状態を解放しなければなりません。キャンセル結果は state="cancelled" と result.error のコード JOB505 を必須とします。ack 処理前にキャンセルされたジョブへの POST /jobs/{id}/ack でも HTTP 409 エラーエンベロープとして返されます（ack よりキャンセルが優先）。 |
+| `JOB506` | `JOB_EXPIRED` | 409 | `http` | `false` | POST /jobs/{id}/ack で、ジョブの ack_within_sec 期限を過ぎた（ack 前に期限切れとなり再配布可能になった）場合に HTTP 409 エラーエンベロープとして返されます。Node は実行を開始してはなりません。 |
 | `OPS710` | `DIR_NOT_EMPTY` | 409 | `result` | `false` | 対象ディレクトリが空ではないため std.fs.delete が拒否されました（再帰削除は行いません）。 |
 | `OPS711` | `ROOT_DELETE_FORBIDDEN` | 403 | `result` | `false` | 対象がドライブルート・マウントルート・UNC 共有ルート・ボリュームルートのため std.fs.delete が拒否されました。 |
 | `OPS712` | `ELEMENT_AMBIGUOUS` | 409 | `result` | `true` | 指定された element_id が複数の UI 要素に一致したか、一致した要素が無効（disabled）です。 |
 | `OPS713` | `IMAGE_LIMIT_EXCEEDED` | 413 | `result` | `false` | スクリーンショットの解像度または総画素数が上限（16384x16384 かつ 64M 画素）を超過しました。 |
-| `OPS714` | `ALREADY_EXISTS` | 409 | `result` | `false` | 対象が既に存在します（例: if_mode="create_only" の std.fs.write、または parents が false で既存ディレクトリに対して行う std.fs.mkdir）。 |
+| `OPS714` | `ALREADY_EXISTS` | 409 | `result` | `false` | 対象が既に存在します: if_mode="create_only" の std.fs.write、parents が false で既存ディレクトリ（またはパス成分がファイル）に対する std.fs.mkdir、create_only または overwrite で dst が既存の std.fs.move（既存ディレクトリの dst は置き換えません）。 |
 | `OPS715` | `OS_ACCESS_DENIED` | 403 | `result` | `false` | OS が対象へのアクセスを拒否した場合（ACL・権限不足、共有違反、読み取り専用ファイル、使用中のファイル）、または access が "ro" のマウントへ書き込み系 std.fs.* 操作を行った場合に返されます。 |
-| `OPS716` | `TARGET_NOT_FOUND` | 404 | `result` | `false` | 対象が存在しない場合に返されます: std.fs.stat/read/move/delete のファイル・ディレクトリ、不明な window_id、不明な monitor:n、不明な element_id。job_id や pairing_id などのプロトコル識別子が不明な場合は TRN106 です。 |
-| `OPS717` | `COMMAND_LAUNCH_FAILED` | 500 | `result` | `false` | std.shell.exec がプロセスを起動できない場合（実行ファイルやシェルが見つからない、spawn 失敗）に返されます。起動後に非ゼロ終了した OPS708 とは区別します。 |
-| `OPS718` | `UNSUPPORTED_PARAMETER` | 400 | `result` | `false` | スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format="webp"、pinch アクション、system_action="lock_screen"、Linux での capture_mode="wgc"、supports_if_match=false のマウントでの if_mode="if_match"、マウントの allowed_mime 外の mime_type）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。 |
+| `OPS716` | `TARGET_NOT_FOUND` | 404 | `result` | `false` | 対象が存在しない場合に返されます: std.fs.stat/read/move/delete のファイル・ディレクトリ、parents=false の std.fs.mkdir で親ディレクトリが無い場合、不明な window_id、不明な monitor:n、不明な element_id。job_id や pairing_id などのプロトコル識別子が不明な場合は TRN106 です。 |
+| `OPS717` | `COMMAND_LAUNCH_FAILED` | 500 | `result` | `false` | std.shell.exec がプロセスを起動できない場合（実行ファイルやシェルが見つからない、spawn 失敗、cwd が存在しない・ディレクトリでない）に返されます。起動後に非ゼロ終了した OPS708 とは区別します。 |
+| `OPS718` | `UNSUPPORTED_PARAMETER` | 400 | `result` | `false` | スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format="webp"、pinch アクション、system_action="lock_screen"、Linux での capture_mode="wgc"、supports_if_match=false のマウントでの if_mode="if_match"、マウントの allowed_mime 外の mime_type、ディレクトリへの std.fs.read、不正または期限切れの std.fs.list cursor、マウント／ボリュームをまたぐ std.fs.move）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。 |
 | `OPS719` | `ENCODE_TOO_LARGE` | 413 | `result` | `false` | エンコード後の出力が要求された max_bytes の予算に収まらない場合（例: スクリーンショットやファイルのエンコード後サイズが max_bytes を超える）、またはマウントの max_file_bytes を超える場合（それを超える std.fs.write、より大きいファイルの std.fs.read）に返されます。解像度・画素数の上限である OPS713 とは区別します。 |
 | `DAT606` | `IO_ERROR` | 500 | `result` | `true` | 転送中・書き込み中に下位の I/O が失敗した場合（ディスク満杯、broken pipe、読み書きエラー）に返されます。冪等な操作では再試行可能です。 |
 
@@ -795,14 +845,14 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 | --- | --- | --- | --- | --- |
 | `std.node.ping` | read | — | true | `{"time": "..."}`（RFC 3339 UTC）を返す |
 | `std.node.info` | read | — | true | 実行環境の OS・arch・timezone・`default_charset`・`supported_charsets[]`・`software` に加え、任意で `elevated`・`session_id`・`dpi_awareness`・`capture_backends[]`・`features{}`・`limits{}` を返す |
-| `std.shell.exec` | destructive | — | false | コマンド実行（`command` ≤ 32 KiB, `cwd` ≤ 4 KiB, `shell?`, `args[]?`, `env?`, `stdin?`, `elevated?`, `output_encoding?`: 既定 `"raw"` または IANA 名/`cp932`/`ms932`/`"utf-8"`） |
-| `std.fs.list` | read | — | true | 最大 2000 件＋`truncated`＋任意 `cursor`/`next_cursor`。非 UTF-8 名は任意で `raw_name_base64`（base64url）/ `name_charset` |
-| `std.fs.stat` | read | — | true | 単一エントリのメタデータ（`exists`, `kind`, `size`, `modified_at`, `sha256?`） |
-| `std.fs.read` | read | — | true | `/content` ストリーム転送。任意の `offset`/`length`/`max_bytes`/`content`。`{size, sha256, charset?}` |
-| `std.fs.write` | write | — | false | `/content` ストリーム書込。`if_mode`（既定 `create_only` \| `if_match` \| `overwrite`）、`if_match?`（`DAT603`）、`charset_hint?`、`content?` |
-| `std.fs.mkdir` | write | — | false | ディレクトリ作成（任意 `parents: true`。`parents: false` で既存なら `OPS714`） |
-| `std.fs.move` | write | — | false | `src` → `dst` をアトミック移動・リネーム（`create_only` \| `overwrite`） |
-| `std.fs.delete` | destructive | — | false | 非再帰削除。ドライブ/マウント/ボリュームルート（`OPS711`）および空でないディレクトリ（`OPS710`）を拒否 |
+| `std.shell.exec` | destructive | — | false | コマンド実行（`command` ≤ 32 KiB, `cwd` ≤ 4 KiB 絶対パス, `shell?` 既定 `auto` = Windows は `cmd`・POSIX は `sh`, `args[]?` は `shell: "direct"` のときのみ, `env?`（null で解除）, `stdin?`/`stdin_base64?`, `elevated?`, `output_encoding?`: 既定 `"raw"` または IANA 名/`cp932`/`ms932`/`"utf-8"`）。出力は `shell_used`・`timed_out`・`signal`（Windows は `""`）を報告 |
+| `std.fs.list` | read | — | true | 1 ページ最大 2000 件、名前の生バイト昇順。`truncated`＋`next_cursor`（`truncated: true` のときのみ `next_cursor` 必須）。不正な `cursor` は `OPS718`、`modified_at` は RFC 3339 UTC。非 UTF-8 名は任意で `raw_name_base64`（base64url）/ `name_charset` |
+| `std.fs.stat` | read | — | true | 単一エントリのメタデータ（`exists`, `kind`, `size`, `modified_at`, `sha256` — 通常ファイルでは必須、非通常エントリでは省略） |
+| `std.fs.read` | read | — | true | `/content` でファイル（またはスライス: `offset` 既定 0・`length`・`max_bytes` 超過分は `truncated: true` で切り詰め）をストリーム転送。`content` は任意（スライス記述子。省略時はメタデータのみ）。ファイル全体の `{size, sha256}` ＋ `{slice_offset, slice_size, eof, truncated?, charset?, charset_source?}` を返す。ディレクトリは `OPS718` |
+| `std.fs.write` | write | — | false | `/content` ストリーム書込。`content`（**必須**）、`if_mode`（既定 `create_only` \| `if_match` \| `overwrite`）、`if_match?`（`DAT603`。`if_mode` を省略して `if_match` だけなら `if_match` 扱い、`if_match` で対象不在も `DAT603`）、`charset_hint?` |
+| `std.fs.mkdir` | write | — | false | ディレクトリ作成（任意 `parents: true`）。`parents: false` は既存なら `OPS714`、親が無ければ `OPS716`。`parents: true` は既存なら created: false で成功、ファイル成分があれば `OPS714` |
+| `std.fs.move` | write | — | false | 同一マウント内で `src` → `dst` をアトミック移動・リネーム（既定 `create_only` \| `overwrite`）。src 不在 → `OPS716`、dst 既存 → `OPS714`（既存ディレクトリの dst は置き換えない）、マウント／ボリュームまたぎ → `OPS718`、dst が src の配下 → `OPS701` |
+| `std.fs.delete` | destructive | — | false | ファイル・symlink（リンク自体）・空ディレクトリの非再帰削除。ドライブ/マウント/ボリュームルート（`OPS711`）および空でないディレクトリ（`OPS710`）を拒否。対象不在は `OPS716`（`deleted: false` は返さない） |
 | `std.desktop.monitors` | read | — | true | 接続モニタ一覧（`index`, `rect`, `work_area`, `primary`, `dpi`, `scale_factor`, `rotation`） |
 | `std.desktop.windows` | read | — | true | `{"windows": [...]}`（任意 `foreground`/`minimized`/`elevated`/`monitor`/`dpi`/`scale_factor`） |
 | `std.desktop.screenshot` | read | `std.desktop.capture` | false | `/content`（`live: true` 時は `/live`）。`window_id` XOR `screen`（両方省略時は `"screen"`）。`format`: `png` \| `jpeg` \| `webp`、最大 `16384x16384`・`64M` 画素（`OPS713`） |
@@ -873,23 +923,26 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **`operation_hash` と `manifest_hash`**：`manifest_hash` は `"sha256:" + lowercase_hex(SHA-256(RFC 8785 JCS(送信されたそのままの manifest オブジェクト)))`（デフォルト値補完なし・未知フィールド削除なし）。`operation_hash`（および `PUT /manifest` 応答の `operations[].hash`）は `"sha256:" + lowercase_hex(SHA-256(RFC 8785 JCS(送信されたそのままの operation オブジェクト)))` とします。
 - **HPKE AAD のバイト列正規化**：LF（`0x0A`）区切り UTF-8、末尾 LF なし。`method` は大文字 HTTP メソッド（`GET`/`PUT`/`POST`）、`@authority` は小文字 `host[:non-default-port]`、`path+query` は先頭 `/` 付きの生ターゲット（クエリなしなら `?` を省略）、`keyid` と `nonce` は引用符なし、`Node-E2EE` は OWS をトリムした生ヘッダ値、`status` は 10 進 ASCII、`node-range`/`content-range` 不在時は空文字列行 `""` とします。
 - **Discovery・ペアリング・署名のエッジケース**：`GET /.well-known/suzume-node` は `Node-Protocol` ヘッダを必須とせず無視します。`POST /pair` で `protocol_versions` の一致がない場合は `426 TRN105`。`reveal` 前の `GET /pair/{id}` は `401 AUT201`、期限切れ `pairing_id` は `410 AUT206`。確認コードの JCS 入力では nonce を unpadded base64url 文字列、鍵を 4 メンバー JWK（`crv`, `kty`, `x`, `y`）とします。未署名リクエスト（`POST /pair`）への応答では `"signature";req;key="sig1"` を省略します。`PUT /keys` の `sig1`・`sig2` は独立した `nonce` を使い `keyid` ごとにリプレイ管理（署名不正は `401 AUT202`、どちらかの nonce 再利用は `401 AUT203 SIGNATURE_REPLAY`、応答は `sig1` をバインドし現行の `server_key` が署名）。`AUT204` リトライは必ず新しい `nonce` と再計算した `created` を使います。初回 `PUT` 前の `GET /e2ee` は Server ポリシーが `off`/`prefer` なら `mode: "plaintext"`、`require` なら `mode: "blocked"` を返します。
-- **ジョブ・イベント・`/content` / `/live` のエッジケース**：`POST /jobs/{id}/events` は欠番を含むバッチを原子的に拒否します（`409 JOB501`、部分書き込みなし）。`model_delta` は `delta` を使い、同一イベントで `data` と `delta` を混在させません。`result` のリプレイ同一性判定は RFC 8785 JCS で行います。`args.content.direction` は Node 視点（`"upload"` = Node → Server、`"download"` = Server → Node）。0 バイトアップロードは空ボディ＋`Node-Range: bytes */0` で `PUT /content` を送り `204` を返します。`chunk_max_bytes` 超ファイルへの範囲なし `GET /content` は `413 TRN103`。`frame_max_bytes` は E2EE 平文フレーム全体（`4B BE長 + meta JSON + 画像バイト`）に適用します。E2EE ライブ時は `live_frame_meta.mime_type`（`image/jpeg` | `image/png` | `image/webp`）が必須です。`capture_id` を省略するのは `live: true` 終了結果のみで、各フレームの `Node-Frame-Meta` には引き続き必須です。`POST /requests` は新規 `201`、冪等リプレイ `200`。
-- **正規化座標・シェル・オーバーレイ規定**：`coord_mode: "normalized"` の `0..1000` は `clamp(floor(n * (size - 1) / 1000), 0, size - 1)` でピクセルへ変換します（`n = 1000` で `OPS705` にならない）。合計待機時間 60 秒超過は `OPS701`。`std.shell.exec` の `shell: "direct"` は `command` を実行ファイル、`args[]` を後続引数として起動し、`cp932`/`ms932` の報告 `charset` は `"windows-31j"` に正規化します。`std.input.send` / `std.input.send_screen` で `actor.overlay: true` が描画できない場合、ロック・保護デスクトップは `OPS706`、オーバーレイ非対応のヘッドレス／KVM 環境は `OPS709` で fail-closed に拒否します。
+- **ジョブ・イベント・`/content` / `/live` のエッジケース**：`POST /jobs/{id}/events` は欠番を含むバッチを原子的に拒否します（`409 JOB501`、部分書き込みなし）。`model_delta` は `delta` を使い、同一イベントで `data` と `delta` を混在させません。`result` のリプレイ同一性判定は RFC 8785 JCS で行います。`args.content.direction` は **Server 視点**（`"download"` = Server が Node からダウンロード、Node → Server、`std.fs.read` が使用。`"upload"` = Server が Node へアップロード、Server → Node、`std.fs.write` が使用）で、`operations.json` の `const`（`std.fs.read` = `"download"`、`std.fs.write` = `"upload"`）と同じ規約です。0 バイトアップロードは空ボディ＋`Node-Range: bytes */0` で `PUT /content` を送り `204` を返します。`chunk_max_bytes` 超ファイルへの範囲なし `GET /content` は `413 TRN103`。`frame_max_bytes` は E2EE 平文フレーム全体（`4B BE長 + meta JSON + 画像バイト`）に適用します。E2EE ライブ時は `live_frame_meta.mime_type`（`image/jpeg` | `image/png` | `image/webp`）が必須です。`capture_id` を省略するのは `live: true` 終了結果のみで、各フレームの `Node-Frame-Meta` には引き続き必須です。`POST /requests` は新規 `201`、冪等リプレイ `200`。
+- **正規化座標・シェル・オーバーレイ規定**：`coord_mode: "normalized"` の `0..1000` は `clamp(floor(n * (size - 1) / 1000), 0, size - 1)` でピクセルへ変換します（`n = 1000` で `OPS705` にならない）。合計待機時間 60 秒超過は `OPS701`。`std.shell.exec` の `shell: "direct"` は `command` を実行ファイル、`args[]` を後続引数として起動し、`shell: "auto"`（既定）は Windows で `cmd`、POSIX/macOS で `sh` を選び、`cp932`/`ms932` の報告 `charset` は `"windows-31j"` に正規化します。`std.input.send` / `std.input.send_screen` で `actor.overlay: true` が描画できない場合、ロック・保護デスクトップは `OPS706`、オーバーレイ非対応のヘッドレス／KVM 環境は `OPS709` で fail-closed に拒否します。
 - **独立検証可能な `wire_schemas`**：`protocol.json` の `wire_schemas` は単独で完結する Draft 2020-12 スキーマです（全 `$ref` が `#/$defs/...` 相対参照）。RFC 3339 UTC 日時は `rfc3339_utc` の正規表現でも強制します。
 
 
 - **`x.*` 命名**: `x.*` 名はドット区切りで 4 セグメント以上（`x.<reverse-domain>.<action>`）。`operations.json` の `namespace_rules.x_min_segments` は 4 で、`protocol.json` の `prefixed_name` もこれに一致します。
 - **前方互換性**: 未知の JSON フィールドは無視必須（MUST）。`operations.json` のスキーマを `additionalProperties: false` でコンパイルしてはならない。
 - **バイト上限**: `type_text`（4096 B）・`command`（32 KiB）・`cwd`（4 KiB）・`clipboard` / `paste`（256 KiB）などの上限は、文字数（JSON Schema の `maxLength`）ではなく **UTF-8 / 生バイト長** で判定する。
-- **パス規則（`std.fs.*`）**: マウントルートは `"/"` または `"."`。`path_mode: "native"` では `mount` を禁止。Windows 固有の禁則（`CON`/`PRN`/`AUX`/`NUL`/`COM1..9`/`LPT1..9`・末尾ドット/空白・ADS `:`・ワイルドカード）は `path_style: "windows"` のマウントにのみ適用する。`..`・制御文字・曖昧な相対パスは `OPS701` で拒否する。`std.fs.write` は `if_match` 省略時、既定で `if_mode: "create_only"`（`O_CREAT|O_EXCL`、既存なら `OPS714`）。`if_mode: "if_match"` は `if_match` 必須（`create_only`/`overwrite` との併用不可）。`overwrite` は同一 FS の `0600` 一時ファイル＋`fsync`＋アトミックリネームで書き込み、失敗・キャンセル時は削除する。
+- **パス規則（`std.fs.*`）**: マウントルートは `"/"` または `"."`。`path_mode: "native"` では `mount` を禁止。Windows 固有の禁則（`CON`/`PRN`/`AUX`/`NUL`/`COM1..9`/`LPT1..9`・末尾ドット/空白・ADS `:`・ワイルドカード）は `path_style: "windows"` のマウントにのみ適用する。`..`・制御文字・曖昧な相対パスは `OPS701` で拒否する。`std.fs.write` は `if_mode` と `if_match` の両方を省略したとき既定で `if_mode: "create_only"`（`O_CREAT|O_EXCL`、既存なら `OPS714`）。`if_mode` を省略して `if_match` だけを渡した場合は `if_mode: "if_match"` とみなす。`if_mode: "if_match"` は `if_match` 必須（`create_only`/`overwrite` との併用不可）で、存在しないファイルへの `if_match` は `412 DAT603`。`overwrite` は同一 FS の `0600` 一時ファイル＋`fsync`＋アトミックリネームで書き込み、失敗・キャンセル時は削除する。
+- **ファイルシステム操作（`std.fs.*`）— 範囲・ページング・エラー・原子性**: `std.fs.read` のスライス: `offset` 既定 0（EOF 以上なら空スライスで `eof: true`）、`length` は EOF にクランプ、`max_bytes` はエラーにせずスライスを `max_bytes` に切り詰め（`truncated: true`・`eof: false`）、`length` と `max_bytes` の両方があればスライス長は `min(length, max_bytes, 残り)`. 結果の `size`/`sha256` はファイル全体、`slice_offset`/`slice_size`/`eof` は返したスライスを表し、`args.content` がある場合は転送するスライスを表す（`content.size`/`sha256` はスライスのもの）。`content` を省略するとメタデータのみ。ディレクトリは `OPS718`。`std.fs.list` は 1 ページ最大 2000 件で名前の生バイト昇順、`truncated: true` のとき `next_cursor` 必須・`false` のときは持たない、不正 cursor は `OPS718`、`modified_at` は RFC 3339 UTC。`std.fs.mkdir` は `parents: true` で既存ディレクトリなら `created: false`、`parents: false` で親不在は `OPS716`・既存は `OPS714`。`std.fs.move` が原子的なのは同一マウント内のみで、src 不在は `OPS716`、dst 既存は `OPS714`（`overwrite` が置き換えるのはファイルの dst のみで、ディレクトリの dst は決して置き換えない）、マウント／ボリュームまたぎは `OPS718`、dst が src 配下は `OPS701`、symlink はリンクとして移動する（最終成分は追従しない）。`std.fs.delete` は対象不在を `OPS716` とし（`deleted: false` は返さない）、symlink はリンク先ではなくリンクを削除する。`std.fs.stat` の `sha256` は通常ファイルのみ。
 - **権限と終了コード（`std.shell.exec`）**: Node 本体が管理者権限で動いている場合に `elevated: false` が指定されたら、通常権限へ降格して実行するか `OPS707` で失敗させる（暗黙に管理者権限で実行してはならない）。終了コード非ゼロは `result.error` に `OPS708`、`result.output` に `exit_code` を入れて `state: "failed"` で報告する。`output_encoding` は大文字小文字非依存で扱い、`cp932` / `ms932` は `windows-31j` へ正規化する。
+- **シェル実行の詳細（`std.shell.exec`）**: `shell: "auto"`（既定）は Windows で `cmd`、POSIX/macOS で `sh` を使い、実際に使ったインタプリタを `result.output.shell_used` で報告します。`args[]` は `shell: "direct"` のときだけ有効で、それ以外のシェル（または `shell` 省略）で `args` を渡した場合は Node が ack を `TRN101` で拒否します。`env` は Node が継承する環境に追加され、`null` 値は継承変数を解除します。Windows では名前の大小文字を区別せず、大小文字だけが違う継承変数を上書きします。`cwd` は絶対ネイティブパス必須（相対は `OPS701`）、存在しない・ディレクトリでない `cwd` は `OPS717 COMMAND_LAUNCH_FAILED`。`stdin`/`stdin_base64`（base64 では NUL 可、どちらも `json_max_bytes` 上限）は全量を書き込んでから子の stdin を閉じます（EOF）。`output_encoding: "raw"` は `encoding: "base64"` の生バイトと最善努力の `charset` で `output` イベントを出し、名前付き charset や `"utf-8"` は文字境界を保って UTF-8 へ変換してからチャンク化し、`encoding: "utf8"`・`charset: "utf-8"`・`charset_source: "forced"` で `output` イベントを出します。キャンセル（`JOB505`）やタイムアウト（`JOB504`）では、Node はプロセスツリー全体（POSIX はプロセスグループ、Windows は Job Object）を終了 MUST。タイムアウト時は `state: "failed"`・`JOB504`・`output.timed_out: true` で報告します。Windows の `signal` は `""` で、強制終了は `exit_code` に出ます（例: `3221225786` = `0xC000013A`）。
 - **デスクトップ・ロック分離・入力（`std.desktop.*` / `std.input.*`）**: `std.desktop.screenshot` は `exclusive: "std.desktop.capture"` とし、`live: true` 配信中も `std.input.send`（`std.desktop.session`）をブロックしない。クロスプラットフォームな `capture_mode` / `actual_capture_mode`（`wgc`, `gdi`, `screencapturekit`, `pipewire`, `xshm`, `mediaprojection`, `replaykit`, `v4l2`, `ipmi`, `framebuffer`）と `coord_space`（`physical_virtual_desktop`, `logical_points`, `dp`, `framebuffer`）に対応。最大 `16384x16384` かつ `64M` 画素（超過は `OPS713`）。`output_schema` は `oneOf` で分岐（単発キャプチャ vs `live: true`）。`std.desktop.elements` は 500 件超過時に `truncated: true`。`std.desktop.window` は `move` で `x`/`y`、`resize` で `width`/`height`（`>= 1`）必須。`std.input.send` は非空の `window_id` と `capture_id` または `element_id` が必須（曖昧/無効要素は `OPS712`）。押しっぱなしのキー・マウスボタンはエラー・キャンセル・ジョブ終了時に必ず解放する。`wait`・`long_press`（上限 `30000` ms）・`drag`/`swipe`・`type_keys` 遅延の合計は 60 秒以内。キー名は `$defs/canonical_key_names` に従う（非対応は `OPS709`）。
 - **クリップボード・機密保護**: `std.clipboard.set` は `text` と `data_base64` の排他（`oneOf`）。`std.clipboard.get` と `paste` は OS のパスワードマネージャー／機密除外マーカー（`ExcludeClipboardContentFromMonitorProcessing`, `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`, `EXTRA_IS_SENSITIVE`）を尊重必須。
 - **KVM・モデル**: `std.kvm.power` は `on`/`off`/`reset`/`cycle`/`status`、任意 `boot_device`、`force`（`off`/`reset`/`cycle` のみ）、`state: "transitioning"` に対応。`std.model.generate` は `messages`（`minItems: 1`）と `prompt` の排他（`oneOf`）、`model_delta` イベントでストリーム、`result.usage` は `output` と兄弟フィールド。
 - **`operations.json` の補助スキーマ**: `$defs` に `content_ref`（`args.content`）・`manifest_mount`・`manifest_target`・`manifest_doc`・`actor`・`job_event`・`node_event`・`canonical_key_names`・`prefixed_name`・`feature_flags`・`node_limits` を収録（後半 3 つは `protocol.json` と同じ定義）。
-- **エラーコードと scope**: `TRN101`・`TRN103`・`TRN106`・`TRN107`・`AUT205`・`AUT207`・`DAT601`・`DAT603`・`SYS801` は `scope: "both"`。新規に `JOB504`（`JOB_TIMEOUT`）・`JOB505`（`JOB_CANCELLED`）・`OPS710`（`DIR_NOT_EMPTY`）・`OPS711`（`ROOT_DELETE_FORBIDDEN`）・`OPS712`（`ELEMENT_AMBIGUOUS`）・`OPS713`（`IMAGE_LIMIT_EXCEEDED`）・`OPS714`（`ALREADY_EXISTS`）・`OPS715`（`OS_ACCESS_DENIED`）・`OPS716`（`TARGET_NOT_FOUND`）・`OPS717`（`COMMAND_LAUNCH_FAILED`）・`OPS718`（`UNSUPPORTED_PARAMETER`）・`OPS719`（`ENCODE_TOO_LARGE`）・`DAT606`（`IO_ERROR`、再試行可）を追加。`JOB502` の名前は `OPERATION_HASH_MISMATCH`（コード `JOB502` は不変。v0.1.0 の `MANIFEST_HASH_MISMATCH` は誤解を招く名称でした）。heartbeat の `manifest_hash` 不一致は Server が `manifest_required` で扱い（§6）、`JOB502` ではありません。`result` scope コードの `http_status` は助言にすぎません（§11）。
+- **エラーコードと scope**: `TRN101`・`TRN103`・`TRN106`・`TRN107`・`AUT205`・`AUT207`・`DAT601`・`DAT603`・`SYS801`・`JOB505` は `scope: "both"`。新規に `JOB504`（`JOB_TIMEOUT`）・`JOB505`（`JOB_CANCELLED`）・`JOB506`（`JOB_EXPIRED`、`http`）・`OPS710`（`DIR_NOT_EMPTY`）・`OPS711`（`ROOT_DELETE_FORBIDDEN`）・`OPS712`（`ELEMENT_AMBIGUOUS`）・`OPS713`（`IMAGE_LIMIT_EXCEEDED`）・`OPS714`（`ALREADY_EXISTS`）・`OPS715`（`OS_ACCESS_DENIED`）・`OPS716`（`TARGET_NOT_FOUND`）・`OPS717`（`COMMAND_LAUNCH_FAILED`）・`OPS718`（`UNSUPPORTED_PARAMETER`）・`OPS719`（`ENCODE_TOO_LARGE`）・`DAT606`（`IO_ERROR`、再試行可）を追加。`JOB502` の名前は `OPERATION_HASH_MISMATCH`（コード `JOB502` は不変。v0.1.0 の `MANIFEST_HASH_MISMATCH` は誤解を招く名称でした）。heartbeat の `manifest_hash` 不一致は Server が `manifest_required` で扱い（§6）、`JOB502` ではありません。`result` scope コードの `http_status` は助言にすぎません（§11）。
 - **ペアリングの信頼・状態・ロックアウト**: `POST /pair` の `201` 応答は本文の `server_key` 自身による自己署名（`keyid` = その鍵の thumbprint、`"signature";req` 省略）。Node は使う前に検証し、`server_key` のピン留めは人が確認コードを確認した承認後のみ。`GET /pair/{id}` の 200 は `pending` | `approved` | `denied` のみで、`expired`／`discarded`（commitment・reveal の不一致、確認コード 3 回不一致を含む）は常に `410 AUT206`（同一内容の `reveal` 再送はべき等 `204`、別内容は破棄して `410 AUT206`）。確認コードは SHA-256 先頭 5 バイトのビッグエンディアン 40 ビット値を最上位ビットから 8 文字の Crockford Base32（`(v >> (35 - 5*i)) & 0x1F`）にしたもの。承認は `(pairing_id, code)` で指定し、不一致は `pairing_id` ごとに数える。`pending_pairing_max` 超過とペアリングのレート制限は `Retry-After` 付き `429 SYS801`、キュー満杯の拒否は IP 単位のいたずら判定に数えない。`pairing: "closed"` は新規 `POST /pair` だけを拒否し（`403 AUT205`）、既存ペアリングは継続する。`denied` や `410 AUT206` の後はペアリング状態を破棄し、新しい `node_key` で `POST /pair` をやり直す（少なくとも 5 秒待ち、`Retry-After` に従う）。
 - **Node ライフサイクルと鍵ローテーション**: 検証済みの `401 AUT201`（失効または未知の鍵）で Node は停止し、保存鍵を削除して新しい `node_key` → 新しい `node_id` で再ペアリングする。失効した `node_id` と鍵 thumbprint は二度と再利用せず、紛失した鍵の差し替え手順は無い（失効＋再ペアリング）。`next_server_key` は現行 `server_key` で署名された応答で受け取ったときだけ信頼し、Node は両方の鍵を受け入れて、`next_server_key` で署名された応答が届いたら昇格させる。`e2ee_key` ローテーションの猶予期間は 300 秒。
+- **ジョブ・排他ロック・承認（Wave 3）**: `exclusive` のロックキーは `(排他グループ, target_id ?? null)`。Server が主体で、競合ジョブは配送せずキューに残し、Node は競合する ack を `JOB503` で拒否します。`live: true` はストリーム全体にわたって `std.desktop.capture` を保持します。30 秒のアイドルリースはロック保持ジョブ自身の活動（`events`・`/content` チャンク・`/live` フレーム、heartbeat は除く）でのみリセットされ、失効するとロックを解放してジョブを `unknown` にします。`ack_within_sec`（1..300）は配送時から数え、期限まで再配送せず、遅れた ack は `409 JOB506 JOB_EXPIRED`、キャンセル済みジョブの ack は `409 JOB505 JOB_CANCELLED`（ack よりキャンセル優先）、`timeout_sec`（1..86400）は実行時間のみを数えます。`wait` は共通のロングポーリングパラメータです（§2）。`result.truncated` は Node 報告（Node が送り切らなかったイベント）で、Server の head-drop は `server_truncated`。`last_seq` が受信済みイベントを超える result は `409 JOB501` で拒否し、受理済み `last_seq` を超えるイベントも `409 JOB501` で拒否します。終了状態のエラー: `failed` は `error` 必須（タイムアウトは `JOB504` ＋ `output.timed_out`）、`cancelled` は `error.code = JOB505` 必須、`unknown` は `error` を省略。`type: "approval"` は `options`（allow と reject を各 1 以上）必須で `input_schema` を禁止、`type: "input"` は `input_schema` 必須で `options` を禁止、allow 選択肢の既定拒否規則は approval のみに適用。終了済み依頼への `DELETE` はべき等な `204`。
 - **Heartbeat・manifest・node info**: `heartbeat` は任意で `software`・`platform`・`elevated`・`features{}`・`limits{}`・`targets[]` を運び、`metrics.cpu_percent` は 0..100、`mem_used`/`mem_total` はバイト。`manifest_required: true` は直ちに完全な `PUT /manifest` を義務付け（送るまでジョブ不可）、承認状態は `GET /manifest` でポーリングする。manifest の `mounts[]` 項目は §7 に従う（`access` は `ro` | `rw` で `append` は削除、`allowed_mime` 既定 `["*/*"]`、`backend` 既定 `local`、`max_file_bytes` → `OPS719`、`supports_if_match` false → `OPS718`、`supports_symlinks` false → `OPS702`）。重なるマウントはセグメント単位の最長プレフィックスで解決。`targets[].operations[]`/`mounts[]` は target を絞り込み、可用性は heartbeat の `targets[]` で報告する（オフラインは `SYS804`）。`manifest_operation.resources[].type` の標準語彙は `path`・`process`・`screen`・`input`・`clipboard`・`device`・`model`・`network`（カスタム値は 3 プレフィックス規則）。`std.node.ping` の `time` は `rfc3339_utc` パターンを使い、`std.node.info` に任意で `elevated`・`session_id`・`dpi_awareness`・`capture_backends[]`・`features{}`・`limits{}` を追加。
 
 ## 15. 相互運用性・適合性チェックリスト（独立実装向け）
@@ -906,6 +959,7 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **discovery の信頼**：discovery のセキュリティ項目（`disabled[]`, `security_advisories[]`, `sig_algs[]`, `e2ee_suites[]`, `transports[]`, `experimental_features{}`）は、ピン留めしたリリース鍵で `signed_bundle` の署名済みバンドルと突き合わせて確認しなければなりません（MUST）。検証できない discovery 文書でキルスイッチの状態を変えてはなりません（fail-closed または直前の検証済み `disabled[]` を保持）。
 - **ペアリング応答の検証とライフサイクル**：`POST /pair` 201 応答は本文の `server_key` で検証してから使うこと。`server_key` のピン留めは、その正確な鍵に対する人の確認コード確認の後だけ。`denied` と `410 AUT206` はその `pairing_id` の終端として扱い、検証済みの `401 AUT201` では停止・鍵の消去・新しい `node_id` での再ペアリングを行い、`next_server_key` は署名付き応答で受け取ったときだけ受け入れて昇格させること。
 - **manifest と機能報告**：heartbeat で `software`/`platform` を送り、`manifest_required: true` には直ちに完全な `PUT /manifest` で応え、承認状態は `GET /manifest` でポーリングし、`features{}`（`std.input.overlay` のオーバーレイ対応を含む）と `limits{}` を宣言し、§7 のマウント意味論（`ro`/`rw`、`allowed_mime`、`max_file_bytes`、`supports_if_match`、`supports_symlinks`、最長プレフィックスのマウント解決）と target・resource スコープを実装すること。
+- **ジョブ・コンテンツ・承認**：`/pair/{id}`・`/jobs`・`/requests/{id}` の `?wait=` ロングポーリングを実装し、`ack_within_sec` は配送時から、`timeout_sec` は実行時間のみで計測し、排他ロックキー `(グループ, target_id ?? null)` を Server は競合ジョブを配送せず Node は競合する ack を `JOB503` で拒否することで守り、30 秒のロックリースはロック保持ジョブ自身の活動でのみリセットし、`result.truncated` は Node 報告のイベント未送信・Server の head-drop は `server_truncated` として扱い、連続受信済みイベントを超える `last_seq` の result は `409 JOB501` で拒否し、`cancelled` は `JOB505`、タイムアウトは `failed`＋`JOB504`＋`output.timed_out`、`unknown` は `error` なしで報告し、`options` は `type: "approval"` のみ（allow と reject を各 1 以上）、`input_schema` は `type: "input"` のみに送ること。
 - **ワイヤー層スキーマ検証**：エンドポイント送受信ペイロードは `protocol.json` の `wire_schemas.endpoints`（Draft 2020-12）で検証しつつ、前方互換性のため未知 JSON フィールドは無視します。
 
 

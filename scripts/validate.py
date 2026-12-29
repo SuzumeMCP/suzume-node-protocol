@@ -18,6 +18,11 @@ Checks performed:
      units, manifest features/limits and mount/target/resource documentation,
      std.node.info/ping schema fields, and the Wave 2 error descriptions agree
      across protocol.json, operations.json, errors.json and the specs.
+  9. Wave 3 invariants: Server-perspective content direction, exclusive lock key
+     and lease, ack/timeout bounds and 409 codes, wait long-poll, event type
+     rules, result ordering/truncation/terminal-state errors, approval options,
+     Node-Range single grammar, std.fs.* range/pagination/error semantics and
+     std.shell.exec details agree across the JSON bundle and both specs.
 """
 
 from __future__ import annotations
@@ -642,6 +647,212 @@ def validate_wave2_invariants(protocol, operations, errors, failures: list[str])
                 failures.append(f"{doc_name}: Wave 2 term {token!r} is missing")
 
 
+def validate_wave3_invariants(protocol, operations, errors, failures: list[str]) -> None:
+    """Wave 3: jobs/content/fs/shell clarifications stay consistent."""
+    if protocol is not None and operations is not None:
+        wire = protocol.get("wire_schemas") or {}
+        defs = wire.get("$defs") or {}
+        endpoints = wire.get("endpoints") or {}
+        o_defs = operations.get("$defs") or {}
+        ops = {op.get("name"): op for op in (operations.get("operations") or []) if isinstance(op, dict)}
+
+        # #26 job_event per-type rules and exact mirror in operations.json
+        je = defs.get("job_event") or {}
+        je_rules = je.get("allOf") or []
+        if len(je_rules) != 3:
+            failures.append("protocol.json: job_event must carry 3 per-type allOf rules (output, log, model_delta)")
+        if o_defs.get("job_event") != je:
+            failures.append("operations.json: $defs/job_event differs from protocol.json wire_schemas.$defs/job_event")
+        je_props = je.get("properties") or {}
+        if "finish_reason" not in (je_props.get("finish_reason") or {}).get("description", ""):
+            failures.append("protocol.json: job_event.finish_reason must be documented")
+        if "final model_delta" not in (je_props.get("finish_reason") or {}).get("description", ""):
+            failures.append("protocol.json: job_event.finish_reason must document the final model_delta event")
+
+        # #23 / #24 / #44 job_result_request
+        jr = endpoints.get("job_result_request") or {}
+        jr_props = jr.get("properties") or {}
+        jr_desc = (jr.get("description") or "") + " " + ((jr_props.get("truncated") or {}).get("description") or "")
+        for token in ("server_truncated", "JOB501"):
+            if token not in jr_desc:
+                failures.append(f"protocol.json: job_result_request must document {token!r}")
+        blob = json.dumps(jr.get("allOf") or [], ensure_ascii=False)
+        if "JOB505" not in blob:
+            failures.append("protocol.json: job_result_request must require error.code JOB505 for state=cancelled")
+        if "unknown" not in blob:
+            failures.append("protocol.json: job_result_request must forbid error for state=unknown")
+        jr_state = (jr_props.get("state") or {}).get("description", "")
+        if "JOB505" not in jr_state:
+            failures.append("protocol.json: job_result_request.state must describe the terminal-state error convention")
+
+        # #25 ack deadline, timeout bounds, 409 codes
+        poll = endpoints.get("jobs_poll_response") or {}
+        poll_props = (((poll.get("properties") or {}).get("jobs") or {}).get("items") or {}).get("properties", {})
+        if (poll_props.get("timeout_sec") or {}).get("maximum") != 86400:
+            failures.append("protocol.json: jobs_poll_response timeout_sec must have maximum 86400")
+        if (poll_props.get("ack_within_sec") or {}).get("maximum") != 300:
+            failures.append("protocol.json: jobs_poll_response ack_within_sec must have maximum 300")
+        ack_desc = (endpoints.get("job_ack_request") or {}).get("description", "")
+        for token in ("JOB505", "JOB506", "JOB_EXPIRED"):
+            if token not in ack_desc:
+                failures.append(f"protocol.json: job_ack_request description must mention {token!r}")
+
+        # #28 wait long-poll on three polling endpoints
+        for name in ("pair_status_response", "jobs_poll_response", "approval_status_response"):
+            desc = (endpoints.get(name) or {}).get("description", "")
+            for token in ("wait", "poll_wait_sec"):
+                if token not in desc:
+                    failures.append(f"protocol.json: {name} description must document the long-poll {token!r}")
+
+        # #27 approval options
+        ac = endpoints.get("approval_create_request") or {}
+        ac_blob = json.dumps(ac, ensure_ascii=False)
+        for token in ("allow_once", "reject_once", "minItems"):
+            if token not in ac_blob:
+                failures.append(f"protocol.json: approval_create_request must carry the approval options rule ({token!r})")
+        ac_rules = json.dumps(ac.get("allOf") or [], ensure_ascii=False)
+        if "contains" not in ac_rules or "false" not in ac_rules:
+            failures.append(
+                "protocol.json: approval_create_request must require an allow and a reject option for type=approval "
+                "and forbid identity fields (options on input, input_schema on approval)"
+            )
+        asr_props = (endpoints.get("approval_status_response") or {}).get("properties") or {}
+        if "denied" not in (asr_props.get("option_id") or {}).get("description", ""):
+            failures.append("protocol.json: approval_status_response.option_id must document the deny-by-default rule")
+        if "input" not in (asr_props.get("value") or {}).get("description", ""):
+            failures.append("protocol.json: approval_status_response.value must document the input answer path")
+
+        # #3 Server-perspective direction
+        direction_desc = ((o_defs.get("content_ref") or {}).get("properties") or {}).get("direction", {}).get("description", "")
+        if "Server-perspective" not in direction_desc:
+            failures.append("operations.json: $defs/content_ref.direction must document the Server-perspective convention")
+        rd = ops.get("std.fs.read") or {}
+        wr = ops.get("std.fs.write") or {}
+        rd_const = wr_const = None
+        for part in ((rd.get("input_schema") or {}).get("allOf") or [{}, {}])[1].get("properties", {}).get("content", {}).get("allOf", []):
+            c = (part.get("properties") or {}).get("direction", {}).get("const")
+            if c:
+                rd_const = c
+        wr_all = ((wr.get("input_schema") or {}).get("allOf") or [{}, {}])[1]
+        for part in ((wr_all.get("properties") or {}).get("content", {}).get("allOf") or []):
+            c = (part.get("properties") or {}).get("direction", {}).get("const")
+            if c:
+                wr_const = c
+        if rd_const != "download" or wr_const != "upload":
+            failures.append("operations.json: std.fs.read direction must be const download and std.fs.write const upload (Server perspective)")
+
+        # #31 std.fs.read range metadata
+        rd_out = rd.get("output_schema") or {}
+        for key in ("slice_offset", "slice_size", "eof"):
+            if key not in (rd_out.get("properties") or {}) or key not in (rd_out.get("required") or []):
+                failures.append(f"operations.json: std.fs.read output must require {key!r}")
+        if "whole file" not in ((rd_out.get("properties") or {}).get("sha256") or {}).get("description", ""):
+            failures.append("operations.json: std.fs.read output sha256 must document whole-file scope")
+
+        # #46 std.fs.write content required
+        if "content" not in (wr_all.get("required") or []):
+            failures.append("operations.json: std.fs.write input must keep content in required")
+
+        # #32 if_match implies if_match mode
+        if "non-existent" not in json.dumps((wr_all.get("properties") or {}).get("if_match"), ensure_ascii=False):
+            failures.append("operations.json: std.fs.write if_match must document the non-existent target case")
+
+        # #35 std.fs.list pagination
+        ls = ops.get("std.fs.list") or {}
+        ls_out = ls.get("output_schema") or {}
+        if "next_cursor" not in json.dumps(ls_out.get("then", {}), ensure_ascii=False):
+            failures.append("operations.json: std.fs.list must require next_cursor when truncated is true")
+        mod = (((ls_out.get("properties") or {}).get("entries") or {}).get("items") or {}).get("properties", {}).get("modified_at", {})
+        if not str(mod.get("pattern", "")).endswith("Z$"):
+            failures.append("operations.json: std.fs.list modified_at must use the rfc3339_utc pattern")
+        cursor_desc = (((ls.get("input_schema") or {}).get("allOf") or [{}, {}])[1].get("properties") or {}).get("cursor", {}).get("description", "")
+        if "OPS718" not in cursor_desc:
+            failures.append("operations.json: std.fs.list cursor must document the OPS718 error for an invalid cursor")
+
+        # #34 move/delete/mkdir/stat errors
+        mv = ops.get("std.fs.move") or {}
+        if "OPS718" not in (mv.get("summary") or "") or "OPS716" not in (mv.get("summary") or ""):
+            failures.append("operations.json: std.fs.move summary must document OPS716/OPS718")
+        dl_deleted = ((ops.get("std.fs.delete") or {}).get("output_schema") or {}).get("properties", {}).get("deleted", {}).get("description", "")
+        if "OPS716" not in dl_deleted:
+            failures.append("operations.json: std.fs.delete deleted must point to OPS716 for a missing target")
+        if "created=false" not in ((ops.get("std.fs.mkdir") or {}).get("summary") or ""):
+            failures.append("operations.json: std.fs.mkdir summary must document created=false for parents=true on an existing directory")
+
+        # #30 std.shell.exec details
+        sh = ops.get("std.shell.exec") or {}
+        sh_in = sh.get("input_schema") or {}
+        sh_out_props = (sh.get("output_schema") or {}).get("properties") or {}
+        if "shell_used" not in sh_out_props:
+            failures.append("operations.json: std.shell.exec output must include shell_used")
+        env_ap = ((sh_in.get("properties") or {}).get("env") or {}).get("additionalProperties")
+        if not (isinstance(env_ap, dict) and "null" in (env_ap.get("type") or [])):
+            failures.append("operations.json: std.shell.exec env values must allow null to unset a variable")
+        if "auto" not in ((sh_in.get("properties") or {}).get("shell") or {}).get("description", ""):
+            failures.append("operations.json: std.shell.exec shell must document the auto default")
+        if not (sh_in.get("if") and sh_in.get("then")):
+            failures.append("operations.json: std.shell.exec must constrain args to shell=direct")
+        if "Windows" not in (sh_out_props.get("signal") or {}).get("description", ""):
+            failures.append("operations.json: std.shell.exec signal must document Windows")
+
+    if errors is not None:
+        by_code = {e.get("code"): e for e in (errors.get("errors") or []) if isinstance(e, dict)}
+        j506 = by_code.get("JOB506") or {}
+        if j506.get("name") != "JOB_EXPIRED" or j506.get("http_status") != 409:
+            failures.append("errors.json: JOB506 must be JOB_EXPIRED with http_status 409")
+        if (by_code.get("JOB505") or {}).get("scope") != "both":
+            failures.append("errors.json: JOB505 must have scope both (result.error and ack 409)")
+        j501 = (by_code.get("JOB501") or {}).get("description_en", "")
+        if "/result" not in j501:
+            failures.append("errors.json: JOB501 description must document its result-ordering use")
+        if "timed_out" not in (by_code.get("JOB504") or {}).get("description_en", ""):
+            failures.append("errors.json: JOB504 description must document output.timed_out")
+        if "ack" not in (by_code.get("JOB503") or {}).get("description_en", ""):
+            failures.append("errors.json: JOB503 description must document the ack rejection")
+        if "receiving side" not in (by_code.get("DAT602") or {}).get("description_en", ""):
+            failures.append("errors.json: DAT602 description must define Node-Offset from the receiving side")
+
+    doc_requirements = {
+        "SPEC.md": [
+            "Long-poll `wait` query parameter",
+            "(exclusive group, target_id ?? null)",
+            "never extend the idle timer",
+            "JOB506",
+            "Server-perspective",
+            "server_truncated",
+            "ONE grammar",
+            "does not apply to input answers",
+            "implies `if_mode: \"if_match\"`",
+            "`content` (**required**)",
+            "Filesystem operations (`std.fs.*`) — ranges, pagination, errors, atomicity",
+            "Shell execution details (`std.shell.exec`)",
+        ],
+        "SPEC.ja.md": [
+            "ロングポーリングの `wait` クエリパラメータ",
+            "(排他グループ, target_id ?? null)",
+            "heartbeat はアイドルタイマーを延長しません",
+            "JOB506",
+            "Server 視点",
+            "server_truncated",
+            "単一の文法",
+            "input の回答には適用されません",
+            "`content`（**必須**）",
+            "ファイルシステム操作（`std.fs.*`）— 範囲・ページング・エラー・原子性",
+            "シェル実行の詳細（`std.shell.exec`）",
+        ],
+    }
+    for doc_name, tokens in doc_requirements.items():
+        doc = ROOT / doc_name
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        for token in tokens:
+            if token not in text:
+                failures.append(f"{doc_name}: Wave 3 term {token!r} is missing")
+        if "bytes=<start>-<end>" in text:
+            failures.append(f"{doc_name}: the old GET Node-Range syntax bytes=<start>-<end> must be gone")
+
+
 def validate_markdown_links(failures: list[str]) -> int:
     checked = 0
     for doc in DOC_FILES:
@@ -702,6 +913,7 @@ def main() -> int:
     validate_spec_catalog(errors, failures)
     validate_wave1_invariants(protocol, operations, errors, failures)
     validate_wave2_invariants(protocol, operations, errors, failures)
+    validate_wave3_invariants(protocol, operations, errors, failures)
     link_count = validate_markdown_links(failures)
 
     if failures:
