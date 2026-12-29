@@ -1,0 +1,85 @@
+name: Deprecation or security advisory
+description: Propose a deprecation or handle an urgent security advisory using the disabled[] kill-switch (SNP-SA-...).
+title: "[advisory] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not post undisclosed vulnerability details or exploit code here.**
+        For a private vulnerability report, follow the Security policy at
+        https://github.com/SuzumeMCP/.github/blob/main/SECURITY.md.
+        Use this public template only for a coordinated/urgent advisory or a deprecation proposal.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type
+      options:
+        - Deprecation
+        - Security advisory (SNP-SA-...)
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: advisory_id
+    attributes:
+      label: Advisory ID (if assigned)
+      description: "Format: SNP-SA-YYYY-NNN"
+      placeholder: "SNP-SA-2027-001"
+    validations:
+      required: false
+  - type: input
+    id: target
+    attributes:
+      label: Affected operation / feature / suite / transport
+      description: Exact name, glob, suite, algorithm, transport, or feature flag.
+      placeholder: "std.fs.* / std.example.action / experimental_feature"
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity (security advisories)
+      options:
+        - Not applicable (deprecation)
+        - low
+        - moderate
+        - high
+        - critical
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is being deprecated or disabled, and why? Keep undisclosed exploit details out of this public issue.
+    validations:
+      required: true
+  - type: input
+    id: affected_versions
+    attributes:
+      label: Affected protocol versions
+      placeholder: "v0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: target_release
+    attributes:
+      label: Target patch/minor release
+      placeholder: "v0.1.1"
+    validations:
+      required: true
+  - type: textarea
+    id: migration
+    attributes:
+      label: Migration path
+      description: Required for deprecations. If none exists, write "none" explicitly.
+    validations:
+      required: true
+  - type: textarea
+    id: disabled_plan
+    attributes:
+      label: disabled[] kill-switch plan
+      description: Proposed disabled[] entry (kind/target/reason/advisory_id/since), or why no kill-switch is needed.
+      placeholder: '{"kind": "operation", "target": "std.example.action", "reason": "...", "advisory_id": "SNP-SA-2027-001", "since": "v0.1.1"}'
+    validations:
+      required: true

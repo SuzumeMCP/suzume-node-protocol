@@ -1,0 +1,62 @@
+name: Spec bug / ambiguity / contradiction
+description: Report a typo, ambiguity, contradiction, or incorrect schema in the Suzume Node Protocol specification.
+title: "[spec-bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for problems in the specification or schema bundle itself.
+        If this is an implementation bug in a Server or Node, please go back and use the
+        implementation contact link instead.
+  - type: dropdown
+    id: file
+    attributes:
+      label: Affected file
+      options:
+        - SPEC.md
+        - SPEC.ja.md
+        - protocol.json
+        - operations.json
+        - errors.json
+        - README.md / README.ja.md
+        - Other (explain below)
+    validations:
+      required: true
+  - type: input
+    id: section
+    attributes:
+      label: Section / line / JSON pointer
+      description: "For example §1.5, line 80, or #/operations/3/name."
+      placeholder: "§1.5 / line 80 / #/definitions/..."
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current text or schema
+      description: Quote the current wording or schema that is wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Why this is a problem
+      description: Explain whether it is a typo, ambiguity, contradiction, or invalid schema. Cite the conflicting section if applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed_fix
+    attributes:
+      label: Proposed fix
+      description: Suggest exact replacement text or schema changes.
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Links, references, or examples.
+    validations:
+      required: false

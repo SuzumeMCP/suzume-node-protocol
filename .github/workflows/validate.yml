@@ -1,0 +1,68 @@
+name: Validate
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  pull_request:
+    branches:
+      - main
+      - dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install validation dependency
+        run: python3 -m pip install --disable-pip-version-check 'jsonschema>=4.20,<5'
+
+      - name: Validate spec bundle and links
+        run: python3 scripts/validate.py
+
+  pr-title:
+    name: pr-title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Conventional Commits PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          title = os.environ.get("PR_TITLE", "")
+          pattern = re.compile(
+              r"^(?:spec|feat|fix|docs|ci|build|chore|refactor|test|perf|style|revert)"
+              r"(?:\([A-Za-z0-9._/-]+\))?!?: .+$"
+          )
+          if not pattern.fullmatch(title):
+              print(
+                  "::error title=Invalid PR title::"
+                  "PR title must follow Conventional Commits: type(scope): description"
+              )
+              print("Allowed types: spec, feat, fix, docs, ci, build, chore, refactor, test, perf, style, revert")
+              print("Received: " + repr(title))
+              sys.exit(1)
+          print(f"PR title OK: {title}")
+          PY

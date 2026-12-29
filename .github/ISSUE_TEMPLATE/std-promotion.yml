@@ -1,0 +1,62 @@
+name: Promote dev.* to std.*
+description: Request promotion of an experimental dev.* operation to the stable std.* namespace.
+title: "[promotion] dev."
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Promotion to `std.*` requires a working real Server+Node pair, completed schema/auth/errors/security
+        review, and a minor release target.
+  - type: input
+    id: dev_name
+    attributes:
+      label: dev.* operation name
+      placeholder: "dev.example.action"
+    validations:
+      required: true
+  - type: input
+    id: std_name
+    attributes:
+      label: Proposed std.* operation name
+      placeholder: "std.example.action"
+    validations:
+      required: true
+  - type: input
+    id: minor_target
+    attributes:
+      label: Target minor release
+      description: Promotion must ship in a minor bump, not a patch.
+      placeholder: "v0.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: e2e_evidence
+    attributes:
+      label: Real Server + Node E2E evidence
+      description: At least one real Server+Node pair must work end-to-end (not mock-only). Include versions, links, or test output.
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: Changes since dev.*
+      description: Schema changes, compatibility notes, and any deprecation path for the dev.* name.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Promotion checklist
+      options:
+        - label: At least one real Server+Node E2E working pair is demonstrated (not mock-only).
+          required: true
+        - label: Schema, authentication, errors, and security have been reviewed.
+          required: true
+        - label: Breaking churn has stopped; the schema is ready to freeze.
+          required: true
+        - label: This promotion targets a minor release.
+          required: true
+        - label: Migration or compatibility notes and an error-code plan are included.
+          required: true

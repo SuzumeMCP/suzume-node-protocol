@@ -1,0 +1,207 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to publish (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install validation dependency
+        run: python3 -m pip install --disable-pip-version-check 'jsonschema>=4.20,<5'
+
+      - name: Validate bundle
+        run: python3 scripts/validate.py
+
+      - name: Verify tag matches protocol.json
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"].strip()
+          match = re.fullmatch(
+              r"v([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?", tag
+          )
+          if not match:
+              print(
+                  f"::error::Tag {tag!r} must match v<major>.<minor>.<patch> "
+                  "or a pre-release v<major>.<minor>.<patch>-<suffix>."
+              )
+              sys.exit(1)
+
+          protocol = json.loads(Path("protocol.json").read_text(encoding="utf-8"))
+          expected = ".".join(
+              str(protocol[key])
+              for key in ("protocol_major", "protocol_minor", "spec_patch")
+          )
+          tag_base = ".".join(match.group(1, 2, 3))
+          if tag_base != expected:
+              print(
+                  f"::error::Tag {tag!r} does not match protocol.json version {expected!r} "
+                  f"(protocol_major={protocol['protocol_major']}, "
+                  f"protocol_minor={protocol['protocol_minor']}, spec_patch={protocol['spec_patch']})."
+              )
+              sys.exit(1)
+
+          prerelease = "true" if match.group(4) else "false"
+          outputs = {
+              "tag": tag,
+              "version": expected,
+              "prerelease": prerelease,
+              "wire": f"{protocol['protocol_major']}.{protocol['protocol_minor']}",
+              "base_path": f"/node/v{protocol['protocol_major']}",
+              "release_status": str(protocol.get("release_status", "")),
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              for key, value in outputs.items():
+                  handle.write(f"{key}={value}\n")
+          print(
+              f"Tag {tag} matches protocol.json {expected} "
+              f"(prerelease={prerelease})"
+          )
+          PY
+
+      - name: Build release bundle
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          for file in SPEC.md SPEC.ja.md protocol.json operations.json errors.json LICENSE NOTICE; do
+            cp "$file" "dist/$file"
+          done
+          (cd dist && sha256sum SPEC.md SPEC.ja.md protocol.json operations.json errors.json LICENSE NOTICE > SHA256SUMS.txt)
+          echo "Bundle contents:"
+          ls -l dist
+
+      - name: Sign release assets with Ed25519
+        id: sign
+        env:
+          RELEASE_ED25519_PRIVATE_KEY: ${{ secrets.RELEASE_ED25519_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_ED25519_PRIVATE_KEY:-}" ]; then
+            echo "::warning title=Release signing skipped::RELEASE_ED25519_PRIVATE_KEY is not configured; publishing unsigned release assets. Add the repository secret (PEM-encoded Ed25519 private key) to enable .sig files."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          openssl version
+          workdir="$(mktemp -d)"
+          trap 'rm -rf "$workdir"' EXIT
+          umask 077
+          keyfile="$workdir/release-ed25519.pem"
+          pubfile="$workdir/release-ed25519.pub.pem"
+          printf '%s\n' "$RELEASE_ED25519_PRIVATE_KEY" | tr -d '\r' > "$keyfile"
+          openssl pkey -in "$keyfile" -pubout -out "$pubfile" >/dev/null
+
+          for file in dist/SHA256SUMS.txt dist/protocol.json dist/operations.json dist/errors.json; do
+            openssl pkeyutl -sign -inkey "$keyfile" -rawin -in "$file" -out "$file.sig"
+            openssl pkeyutl -verify -pubin -inkey "$pubfile" -rawin -in "$file" -sigfile "$file.sig" >/dev/null
+            echo "Signed and verified: $file.sig"
+          done
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+          WIRE: ${{ steps.version.outputs.wire }}
+          BASE_PATH: ${{ steps.version.outputs.base_path }}
+          RELEASE_STATUS: ${{ steps.version.outputs.release_status }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes-header.md"
+          NOTES_FILE="$notes" python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          tag = os.environ["TAG"]
+          wire = os.environ["WIRE"]
+          base_path = os.environ["BASE_PATH"]
+          release_status = os.environ["RELEASE_STATUS"]
+          prerelease = os.environ["PRERELEASE"] == "true"
+          signed = os.environ["SIGNED"] == "true"
+
+          release_type = "Pre-release" if prerelease else "Stable"
+          if signed:
+              signature_status = (
+                  "Ed25519 signatures attached (`.sig` for `SHA256SUMS.txt`, "
+                  "`protocol.json`, `operations.json`, `errors.json`)"
+              )
+              verification = """```bash
+          sha256sum -c SHA256SUMS.txt
+          # Verify each detached signature with the published Ed25519 public key:
+          # openssl pkeyutl -verify -pubin -inkey release-ed25519.pub.pem -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
+          ```"""
+          else:
+              signature_status = (
+                  "Unsigned — `RELEASE_ED25519_PRIVATE_KEY` is not configured; "
+                  "`SHA256SUMS.txt` is provided for integrity only"
+              )
+              verification = """```bash
+          sha256sum -c SHA256SUMS.txt
+          ```"""
+
+          body = f"""## Suzume Node Protocol {tag}
+
+          - **Protocol version:** `{wire}` (base path `{base_path}`)
+          - **Release:** {tag} ({release_type})
+          - **protocol.json release_status:** `{release_status}`
+          - **Signatures:** {signature_status}
+
+          ### Assets
+
+          - `SPEC.md`, `SPEC.ja.md` — specification
+          - `protocol.json`, `operations.json`, `errors.json` — machine-readable bundle
+          - `SHA256SUMS.txt` — checksums for all bundled files
+          - `*.sig` — detached Ed25519 signatures when configured
+
+          ### Verification
+
+          {verification}
+          """
+          Path(os.environ["NOTES_FILE"]).write_text(body, encoding="utf-8")
+          PY
+          args=("$TAG" dist/* --verify-tag --title "Suzume Node Protocol ${TAG}" --notes "$(cat "$notes")" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}"
