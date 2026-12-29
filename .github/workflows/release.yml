@@ -18,6 +18,7 @@ jobs:
   release:
     name: release
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     timeout-minutes: 15
@@ -115,7 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${RELEASE_ED25519_PRIVATE_KEY:-}" ]; then
-            echo "::warning title=Release signing skipped::RELEASE_ED25519_PRIVATE_KEY is not configured; publishing unsigned release assets. Add the repository secret (PEM-encoded Ed25519 private key) to enable .sig files."
+            echo "::warning title=Release signing skipped::RELEASE_ED25519_PRIVATE_KEY is not configured; publishing unsigned release assets. Add the release environment secret (PEM-encoded Ed25519 private key) to enable .sig files."
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

@@ -64,13 +64,15 @@ Pushing a tag matching `v*` (or manually running the `release` workflow for an
 existing tag) runs `.github/workflows/release.yml`. It validates the bundle,
 checks that the tag matches the version in [`protocol.json`](protocol.json),
 builds the `dist/` release assets, writes `SHA256SUMS.txt`, and — when the
-repository secret is configured — creates detached Ed25519 signatures
+`release` environment secret is configured — creates detached Ed25519 signatures
 (`.sig` files) for `SHA256SUMS.txt`, `protocol.json`, `operations.json`, and
 `errors.json` using OpenSSL 3.
 
-To enable signed releases, add a repository secret named exactly
+To enable signed releases, add an environment secret named exactly
 **`RELEASE_ED25519_PRIVATE_KEY`** containing a PEM-encoded Ed25519 private key
-(Settings → Secrets and variables → Actions → New repository secret). For example:
+to the `release` environment (Settings → Environments → release → Environment
+secrets → Add secret). The `release` environment only allows deployments from
+`v*` tags. For example:
 
 ```bash
 openssl genpkey -algorithm ED25519 -out release-ed25519.pem
@@ -140,13 +142,14 @@ python3 scripts/validate.py
 `v*` に一致するタグを push するか、既存タグに対して `release` ワークフローを手動実行すると
 `.github/workflows/release.yml` が動きます。バンドルを検証し、タグと
 [`protocol.json`](protocol.json) の版が一致するか確認したうえで `dist/` のリリース素材と
-`SHA256SUMS.txt` を作成します。リポジトリシークレットが設定されていれば、OpenSSL 3 で
+`SHA256SUMS.txt` を作成します。`release` 環境のシークレットが設定されていれば、OpenSSL 3 で
 `SHA256SUMS.txt`・`protocol.json`・`operations.json`・`errors.json` の分離 Ed25519 署名
 （`.sig` ファイル）も作成します。
 
-署名付きリリースを有効にするには、名前に **`RELEASE_ED25519_PRIVATE_KEY`** を指定した
-リポジトリシークレットへ PEM 形式の Ed25519 秘密鍵を登録してください
-（Settings → Secrets and variables → Actions → New repository secret）。例:
+署名付きリリースを有効にするには、`release` 環境に名前に **`RELEASE_ED25519_PRIVATE_KEY`** を
+指定した環境シークレットとして PEM 形式の Ed25519 秘密鍵を登録してください
+（Settings → Environments → release → Environment secrets → Add secret）。`release` 環境は
+`v*` タグからのデプロイのみを許可します。例:
 
 ```bash
 openssl genpkey -algorithm ED25519 -out release-ed25519.pem
