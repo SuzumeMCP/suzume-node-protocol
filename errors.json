@@ -110,8 +110,8 @@
       "scope": "both",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned on mismatched duplicate submissions (e.g., different result payload for same job_id, duplicate node_key bound to another node_id, or conflicting request_key payload).",
-      "description_ja": "同一job_idへの別内容result再送、他node_idに登録済みの鍵の指定、同一request_keyへの別内容送信など状態競合時に返されます。"
+      "description_en": "Returned on mismatched duplicate submissions (e.g., different result payload for same job_id, duplicate node_key bound to another node_id including a revoked node_id, or conflicting request_key payload).",
+      "description_ja": "同一job_idへの別内容result再送、他node_id（失効済み node_id を含む）に登録済みの鍵の指定、同一request_keyへの別内容送信など状態競合時に返されます。"
     },
     {
       "code": "AUT201",
@@ -120,8 +120,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when a required signature is missing, keyid is not bound to an approved node_id, or the node has been revoked.",
-      "description_ja": "必須署名がない、keyidが承認済みnode_idと一致しない、またはNodeが失効している場合に返されます。"
+      "description_en": "Returned when a required signature is missing, keyid is not bound to an approved node_id, or the node has been revoked. On a verified AUT201 a Node MUST stop, discard its stored node_key/e2ee_key and re-pair with a new node_key (new node_id).",
+      "description_ja": "必須署名がない、keyidが承認済みnode_idと一致しない、またはNodeが失効している場合に返されます。検証済みの AUT201 を受けた Node は直ちに停止し、保存済みの node_key・e2ee_key を破棄して新しい node_key（新しい node_id）で再ペアリングしなければなりません。"
     },
     {
       "code": "AUT202",
@@ -170,8 +170,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when reveal or status polling targets an expired pairing_id, a commitment-mismatch-discarded pairing_id, or a pairing_id discarded after 3 mismatched confirmation-code attempts.",
-      "description_ja": "期限切れ、node_commit 不一致で破棄された pairing_id、または確認コードの不一致が3回に達して破棄された pairing_id にアクセスした際に返されます。"
+      "description_en": "Returned on any access (reveal or status polling) to an expired or discarded pairing_id: expired before approval, discarded by a commitment/reveal mismatch, or discarded after 3 mismatched confirmation-code attempts.",
+      "description_ja": "期限切れ、node_commit または reveal の不一致で破棄された pairing_id、または確認コードの不一致が3回に達して破棄された pairing_id へのアクセス（reveal・状態ポーリング）すべてで返されます。"
     },
     {
       "code": "AUT207",
@@ -220,8 +220,8 @@
       "scope": "http",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Triggered during key rotation when a peer uses a stale kid outside the grace period. Re-run PUT /node/v{major}/e2ee and retry.",
-      "description_ja": "鍵交換中に古い kid で暗号化され、猶予期間外だった場合に返されます。PUT /node/v{major}/e2ee をやり直して再試行してください。"
+      "description_en": "Triggered during key rotation when a peer uses a stale kid outside the grace period (default 300 seconds after the peer published its new e2ee_key). Re-run PUT /node/v{major}/e2ee and retry.",
+      "description_ja": "鍵交換中に古い kid で暗号化され、猶予期間（既定 300 秒。相手が新しい e2ee_key を公開してから）を過ぎていた場合に返されます。PUT /node/v{major}/e2ee をやり直して再試行してください。"
     },
     {
       "code": "ENC401",
@@ -420,8 +420,8 @@
       "scope": "both",
       "retryable": true,
       "deprecated": false,
-      "description_en": "Wait at least Retry-After seconds before retrying. Retry-After is covered by the response signature when present.",
-      "description_ja": "Retry-After 秒以上待ってから再試行してください。存在する場合は応答署名で保護されます。"
+      "description_en": "Wait at least Retry-After seconds before retrying. Used for rate limits on pairing endpoints (POST /pair, reveal, GET /pair/{id}) and when the pending pairing queue is full (pending_pairing_max); queue-full rejections do not count toward IP bans. Retry-After is covered by the response signature when present.",
+      "description_ja": "Retry-After 秒以上待ってから再試行してください。ペアリング系エンドポイント（POST /pair・reveal・GET /pair/{id}）のレート制限、および承認待ちペアリングキュー満杯（pending_pairing_max）時に使われます。キュー満杯による拒否は IP 単位のいたずら判定には数えません。存在する場合は応答署名で保護されます。"
     },
     {
       "code": "SYS802",
@@ -530,8 +530,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when the OS denies access to the target (ACL/permission denied, sharing violation, read-only or in-use file).",
-      "description_ja": "OS が対象へのアクセスを拒否した場合（ACL・権限不足、共有違反、読み取り専用ファイル、使用中のファイル）に返されます。"
+      "description_en": "Returned when the OS denies access to the target (ACL/permission denied, sharing violation, read-only or in-use file) or when a mutating std.fs.* operation targets a mount whose access is \"ro\".",
+      "description_ja": "OS が対象へのアクセスを拒否した場合（ACL・権限不足、共有違反、読み取り専用ファイル、使用中のファイル）、または access が \"ro\" のマウントへ書き込み系 std.fs.* 操作を行った場合に返されます。"
     },
     {
       "code": "OPS716",
@@ -560,8 +560,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, system_action=\"lock_screen\", or capture_mode=\"wgc\" on Linux). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation.",
-      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、system_action=\"lock_screen\"、Linux での capture_mode=\"wgc\"）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。"
+      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, system_action=\"lock_screen\", capture_mode=\"wgc\" on Linux, if_mode=\"if_match\" on a mount with supports_if_match=false, or a mime_type outside the mount's allowed_mime). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation.",
+      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、system_action=\"lock_screen\"、Linux での capture_mode=\"wgc\"、supports_if_match=false のマウントでの if_mode=\"if_match\"、マウントの allowed_mime 外の mime_type）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。"
     },
     {
       "code": "OPS719",
@@ -570,8 +570,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when the encoded output cannot fit the requested max_bytes budget (e.g., a screenshot or file whose encoded size exceeds max_bytes). Distinct from OPS713, which is about dimensions and pixel count.",
-      "description_ja": "エンコード後の出力が要求された max_bytes の予算に収まらない場合（例: スクリーンショットやファイルのエンコード後サイズが max_bytes を超える）に返されます。解像度・画素数の上限である OPS713 とは区別します。"
+      "description_en": "Returned when the encoded output cannot fit the requested max_bytes budget (e.g., a screenshot or file whose encoded size exceeds max_bytes) or when a file exceeds the mount's max_file_bytes (std.fs.write that would exceed it, std.fs.read of a larger file). Distinct from OPS713, which is about dimensions and pixel count.",
+      "description_ja": "エンコード後の出力が要求された max_bytes の予算に収まらない場合（例: スクリーンショットやファイルのエンコード後サイズが max_bytes を超える）、またはマウントの max_file_bytes を超える場合（それを超える std.fs.write、より大きいファイルの std.fs.read）に返されます。解像度・画素数の上限である OPS713 とは区別します。"
     },
     {
       "code": "DAT606",

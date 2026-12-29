@@ -406,14 +406,16 @@
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "description": "Optional allow-list of operation-name patterns exposed through this target (exact operation name or trailing-* glob, e.g. \"std.fs.*\"). Absent or empty: all operations in the Node manifest are available through the target. A job carrying this target_id may invoke only matching operations; a non-matching job is refused by the Server and rejected by the Node ack with OPS709."
           },
           "mounts": {
             "type": "array",
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "description": "Optional list of mount points available through this target; each value MUST equal a mount declared in manifest.mounts[]. Absent or empty: all manifest mounts. A job carrying this target_id may use only these mounts for std.fs.* args."
           }
         },
         "required": [
@@ -443,29 +445,34 @@
             "type": "string",
             "enum": [
               "ro",
-              "rw",
-              "append"
-            ]
+              "rw"
+            ],
+            "description": "Mount access mode. ro: read-only; any mutating std.fs.* operation (write, mkdir, move, delete) fails with OPS715. rw: full read/write (create, modify, delete, move within the mount). (The earlier, undefined \"append\" value is removed in this specification; access is ro or rw only.)"
           },
           "allowed_mime": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Optional MIME allow-list for files on this mount (case-insensitive type/subtype patterns with * wildcards, e.g. text/*, image/*, */*; parameters such as charset are ignored). Default when absent: [\"*/*\"] (all types allowed). Enforced on std.fs.write uploads (args.content.mime_type) and std.fs.read downloads; a disallowed type fails with OPS718."
           },
           "backend": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Optional implementation-defined storage backend identifier (e.g. \"local\", \"smb\", \"sftp\", \"virtual\"). Informational for Server UIs only; the Server MUST NOT depend on specific values. Default: \"local\"."
           },
           "max_file_bytes": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Optional maximum size of a single file on this mount in bytes; 0 or absent means no mount-specific limit (discovery content_max_bytes still applies). A std.fs.write that would exceed it and a std.fs.read of a file larger than it fail with OPS719."
           },
           "supports_if_match": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Optional: whether std.fs.write with if_mode=\"if_match\" is supported on this mount. Default: false. When false, if_mode=\"if_match\" fails with OPS718 UNSUPPORTED_PARAMETER."
           },
           "supports_symlinks": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Optional: whether symlinks/junctions exist or may be followed on this mount. Default: false. When false, any access that resolves through a symlink fails with OPS702 and no std.fs.* operation creates symlinks."
           }
         },
         "required": [
@@ -513,14 +520,16 @@
                 },
                 "type": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "description": "Resource kind used for approval scoping (requester_id, node_id, operation, resource). Standard values: path (file/directory path), process (executable/command), screen (screen/window capture surface), input (keyboard/mouse target), clipboard, device (hardware device such as KVM power or sensor), model (AI model identifier), network (remote endpoint/URL). Custom types MUST follow the three-prefix naming rule (e.g. x.io.github.alice.gpu). arg names the input-schema property that carries the resource value."
                 }
               },
               "required": [
                 "arg",
                 "type"
               ]
-            }
+            },
+            "description": "Optional list of resources an operation touches, used for approval scoping (§10). When omitted, approvals scope to (requester_id, node_id, operation) only."
           },
           "exclusive": {
             "type": [
@@ -881,6 +890,42 @@
           "sig_url",
           "key_id"
         ]
+      },
+      "feature_flags": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "#/$defs/prefixed_name"
+        },
+        "additionalProperties": {
+          "type": "boolean"
+        },
+        "description": "Boolean capability/feature map. Keys follow the 3-prefix naming rule (std.*, dev.*, x.*; e.g. std.input.overlay). Standard flag: std.input.overlay = the Node can visibly display the actor.overlay indicator; when it is false or absent, std.input.send with actor.overlay=true fails closed (OPS709)."
+      },
+      "node_limits": {
+        "type": "object",
+        "description": "Node-side limits declared by the Node (manifest.limits and heartbeat.limits). All optional; when absent, the discovery limits / protocol default_limits apply.",
+        "properties": {
+          "content_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum plaintext size of one /content transfer the Node accepts or produces."
+          },
+          "chunk_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum plaintext bytes per /content chunk the Node accepts."
+          },
+          "frame_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum live frame size the Node sends or accepts."
+          },
+          "screenshot_max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum encoded screenshot size the Node produces; a larger max_bytes request fails with OPS719."
+          }
+        }
       }
     },
     "endpoints": {
@@ -1011,7 +1056,7 @@
       },
       "pair_response": {
         "type": "object",
-        "description": "POST /node/v0/pair 201 response (signed by Server)",
+        "description": "POST /node/v0/pair 201 response. Signed with the server_key carried in this body (keyid = its RFC 7638 thumbprint); no signature;req binding because the request is unsigned. The Node MUST verify this signature against server_key before using the body. server_key is pinned only after the human confirms the confirmation code computed over this exact server_key (§3).",
         "properties": {
           "pairing_id": {
             "type": "string",
@@ -1053,16 +1098,16 @@
       },
       "pair_status_response": {
         "type": "object",
-        "description": "GET /node/v0/pair/{id} 200 response (signed by node_key)",
+        "description": "GET /node/v0/pair/{id} 200 response (signed by node_key). Only a live pairing returns 200: status pending, approved or denied. An expired or discarded pairing (commitment/reveal mismatch, or 3 mismatched confirmation-code attempts) returns 410 AUT206 instead of a status body.",
         "properties": {
           "status": {
             "type": "string",
             "enum": [
               "pending",
               "approved",
-              "denied",
-              "expired"
-            ]
+              "denied"
+            ],
+            "description": "pending while awaiting an administrator/human decision; approved and denied are terminal (a denied pairing is never reopened)."
           },
           "node_id": {
             "type": "string",
@@ -1210,7 +1255,7 @@
       },
       "heartbeat_request": {
         "type": "object",
-        "description": "POST /node/v0/heartbeat request",
+        "description": "POST /node/v0/heartbeat request. SHOULD carry software/platform on every heartbeat so the Server can display the current Node version and platform after pairing and after self-updates.",
         "properties": {
           "stopped": {
             "type": "boolean"
@@ -1229,16 +1274,63 @@
             "properties": {
               "cpu_percent": {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Percent of total CPU capacity, 0..100."
               },
               "mem_used": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Used physical memory in bytes (not KiB)."
               },
               "mem_total": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Total physical memory in bytes (not KiB)."
               }
+            },
+            "description": "Resource metrics. cpu_percent is 0..100 (percent of total CPU capacity); mem_used and mem_total are in bytes (integer, e.g. 4200000000 = ~4 GiB used)."
+          },
+          "software": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Node software version string (same format as POST /pair software, e.g. \"suzume-node/0.2.0\"). SHOULD be sent in every heartbeat and MUST be sent when it changes (after self-update)."
+          },
+          "platform": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Node platform string \"<os>/<arch>\" (e.g. \"windows/amd64\"). SHOULD be sent in every heartbeat."
+          },
+          "elevated": {
+            "type": "boolean",
+            "description": "True when the Node process currently runs with elevated/administrator privileges."
+          },
+          "features": {
+            "$ref": "#/$defs/feature_flags",
+            "description": "Optional Node capability flags (e.g. std.input.overlay)."
+          },
+          "limits": {
+            "$ref": "#/$defs/node_limits",
+            "description": "Optional Node-side limits."
+          },
+          "targets": {
+            "type": "array",
+            "description": "Optional availability of each manifest target. A Node that declares targets[] SHOULD report every target (online true/false) in each heartbeat; a target not reported online is treated as offline (SYS804 for jobs targeting it).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "online": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "online"
+              ]
             }
           }
         },
@@ -1254,7 +1346,8 @@
             "type": "boolean"
           },
           "manifest_required": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "When true the Server has no usable manifest for this Node (never received it, or Server state was lost) and requires a full PUT /node/v0/manifest immediately: the Node MUST send it before the next heartbeat and MUST NOT accept jobs until it has. Approval status of operations/docs is polled with GET /node/v0/manifest, not via this flag."
           },
           "server_time": {
             "$ref": "#/$defs/rfc3339_utc"
@@ -1300,7 +1393,7 @@
       },
       "manifest_put_request": {
         "type": "object",
-        "description": "PUT /node/v0/manifest request (replaces full manifest atomically)",
+        "description": "PUT /node/v0/manifest request (replaces the full manifest atomically). GET /node/v0/manifest returns the same status document as the PUT response so a Node can poll operation/doc approval status.",
         "properties": {
           "targets": {
             "type": "array",
@@ -1325,6 +1418,14 @@
             "items": {
               "$ref": "#/$defs/manifest_doc"
             }
+          },
+          "features": {
+            "$ref": "#/$defs/feature_flags",
+            "description": "Optional Node capability flags (e.g. std.input.overlay for overlay readiness)."
+          },
+          "limits": {
+            "$ref": "#/$defs/node_limits",
+            "description": "Optional Node-side limits (e.g. screenshot/content maximum sizes)."
           }
         },
         "required": [
@@ -1333,7 +1434,7 @@
       },
       "manifest_put_response": {
         "type": "object",
-        "description": "PUT /node/v0/manifest 200 response",
+        "description": "PUT /node/v0/manifest and GET /node/v0/manifest 200 response (per-operation and per-doc approval status).",
         "properties": {
           "manifest_hash": {
             "$ref": "#/$defs/sha256_ref"

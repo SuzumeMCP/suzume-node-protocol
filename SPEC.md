@@ -107,7 +107,7 @@ All paths below are relative to the versioned base path **`/node/v{major}`** —
 | `GET/PUT /node/v0/e2ee` | Setup | Negotiate E2EE support, policy & key |
 | `POST /node/v0/ping` | Setup | Reachability & clock skew check |
 | `POST /node/v0/heartbeat` | Production | Liveness, state & settings |
-| `PUT /node/v0/manifest` | Production | Declare operations, mounts, targets & docs |
+| `GET/PUT /node/v0/manifest` | Production | Declare operations, mounts, targets & docs / poll approval status |
 | `GET /node/v0/jobs` | Production | Receive jobs & cancellations |
 | `POST /node/v0/jobs/{id}/ack` | Production | Accept or reject job |
 | `POST /node/v0/jobs/{id}/events` | Production | Streaming output & progress |
@@ -126,7 +126,7 @@ WebSocket transport and a generic `io` channel are **reserved for post-v0.1**.
 Flow: `discovery → pair → reveal → human verifies code & approves → e2ee → heartbeat & manifest → jobs`.
 Keys are ECDSA P-256 (public key as JWK; `keyid` is RFC 7638 thumbprint). Private keys never leave the owner.
 
-Pairing state machine: `committed → revealed → approved | denied | expired | discarded`.
+Pairing state machine: `committed → revealed → approved | denied | expired | discarded`. Only `pending`, `approved`, and `denied` are ever returned as a `GET /pair/{id}` 200 status; an `expired` or `discarded` pairing is never returned as a status body and always answers `410 AUT206` (see `GET /node/v0/pair/{id}` below).
 
 ### GET /.well-known/suzume-node
 
@@ -201,7 +201,7 @@ Node sends only a commitment (`node_commit` = unpadded base64url SHA-256 of RFC 
 }
 ```
 
-`201` (signed by Server; `server_nonce` is 32 random bytes, unpadded base64url):
+`201` (signed with the `server_key` carried in this body; `server_nonce` is 32 random bytes, unpadded base64url):
 
 ```json
 {
@@ -212,9 +212,21 @@ Node sends only a commitment (`node_commit` = unpadded base64url SHA-256 of RFC 
 }
 ```
 
+#### Initial trust anchor — verifying the `201` response (MUST)
+
+The Node has no pinned key yet, so the `201` response is **self-signed with the `server_key` carried in its own body** (`keyid` = RFC 7638 thumbprint of that `server_key`; `created`, `nonce`, and the response covered components follow §4, except that `"signature";req;key="sig1"` is omitted because the `POST /pair` request is unsigned). Before accepting `pairing_id`, `server_key`, `server_nonce`, or `expires_in`, the Node **MUST**:
+
+1. Check that `keyid` equals the RFC 7638 thumbprint of the body's `server_key`, verify the response signature against that `server_key`, and check `created` (±60 s) and the response `nonce` per §4. If the signature is missing or invalid, the Node MUST discard the response (pin nothing, do not proceed to `reveal`); it may retry `POST /pair` with a fresh request.
+2. Treat the verified key as untrusted (trust-on-first-use) until the human confirms the confirmation code. The confirmation code hashes this exact `server_key` together with `pairing_id`, `node_key`, `node_nonce`, `server_nonce`; the Node MUST compute the code over the same `server_key` it verified and MUST NOT pin a key other than the one the human confirmed.
+3. Pin `server_key` only after `GET /pair/{id}` returns 200 `approved` signed by that same `server_key` (verified per §4). After pinning, every response must verify against it (or against a `next_server_key` distributed by it — "Node lifecycle, revocation & recovery" below).
+
+If the `201` signature does not verify, the pairing attempt fails: nothing is pinned, no `node_key` is bound, and `reveal` is not sent.
+
 ### POST /node/v0/pair/{id}/reveal
 
-Node signs with its new `node_key`. Server verifies signature and `node_commit`, returning `204`. Mismatch discards the pairing (`AUT206` on subsequent access).
+Node signs with its new `node_key`. Server verifies signature and `node_commit`, returning `204`. A `reveal` whose `node_key`/`node_nonce` do not match `node_commit` discards the pairing and returns **`410 AUT206`** immediately (every later access also returns `410 AUT206`).
+
+**`reveal` replay (idempotent)**: sending `reveal` again for the same `pairing_id` with the identical `node_key` and `node_nonce` (valid signature) MUST return `204` without changing state — it does not reset expiry or the confirmation-code mismatch counter. A second `reveal` with a **different** payload is a mismatch and discards the pairing (`410 AUT206`). Once the pairing is terminal (`approved` or `denied`), `reveal` returns `410 AUT206`.
 
 ```json
 {
@@ -225,9 +237,11 @@ Node signs with its new `node_key`. Server verifies signature and `node_commit`,
 
 ### Confirmation Code
 
-Compute SHA-256 of RFC 8785 JCS `{pairing_id, node_key, node_nonce, server_key, server_nonce}`. Encode the leading 40 bits in **Crockford Base32** (8 chars, formatted `XXXX-XXXX`; alphabet excludes `I`, `L`, `O`, `U`, accepts `0`/`1`, normalizes input `I`/`L→1` and `O→0`). Both Node and Server compute and display independently; **approval is permitted only when a human confirms exact match (MUST)**.
+Compute SHA-256 of RFC 8785 JCS `{pairing_id, node_key, node_nonce, server_key, server_nonce}`. Take the **leading 40 bits of the digest most-significant-bit-first**: digest bytes `d[0..4]` as one big-endian 40-bit value `v = (d[0]<<32) | (d[1]<<24) | (d[2]<<16) | (d[3]<<8) | d[4]`, then emit 8 **Crockford Base32** characters from the most significant 5-bit group to the least: `ch = ALPHABET[(v >> (35 - 5*i)) & 0x1F]` for `i = 0..7`, where `ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"` (excludes `I`, `L`, `O`, `U`; accepts `0`/`1`; normalizes input `I`/`L→1` and `O→0`). Display formatted `XXXX-XXXX` (first 4 chars, hyphen, last 4 chars). 40 bits divide evenly into 8×5 bits, so there is no padding. Both Node and Server compute and display independently; **approval is permitted only when a human confirms exact match (MUST)**.
 
-**Mismatch lockout (MUST)**: The Server counts confirmation-code mismatches per `pairing_id`. After **3 mismatched attempts** on a `pairing_id`, the pairing is immediately transitioned to `discarded`; any further access to that `pairing_id` returns **`410 AUT206`**.
+**Approval is addressed by `(pairing_id, code)` (MUST)**: the human submits the confirmation code together with the `pairing_id` of the pairing being approved (e.g. the admin UI lists pending pairings and checks the code for the selected `pairing_id`). The Server **MUST NOT** accept a code-only global lookup, and **MUST** evaluate the match and count mismatches against that exact `pairing_id`.
+
+**Mismatch lockout (MUST)**: The Server counts confirmation-code mismatches per `pairing_id` (each rejected `(pairing_id, code)` submission increments that pairing's counter). After **3 mismatched attempts** on a `pairing_id`, the pairing is immediately transitioned to `discarded`; any further access to that `pairing_id` (`GET /pair/{id}`, `reveal`, or approval) returns **`410 AUT206`**.
 
 ### GET /node/v0/pair/{id}?wait=30
 
@@ -237,18 +251,37 @@ Compute SHA-256 of RFC 8785 JCS `{pairing_id, node_key, node_nonce, server_key, 
 {"status": "approved", "node_id": "n_..."}
 ```
 
-`status`: `pending` | `approved` | `denied` | `expired`. On approval, Node pins `server_key`, and Server permanently binds `node_key`'s thumbprint to `node_id`.
+`status`: `pending` | `approved` | `denied` (there is no `expired` or `discarded` value in the 200 body).
+
+- `pending`: still awaiting the human decision; the Node keeps polling (honoring `wait` up to `poll_wait_sec`).
+- `approved`: terminal. `node_id` is present; the Node pins `server_key` (the exact key it verified at `POST /pair` and that the human confirmed in the confirmation code), and the Server permanently binds `node_key`'s thumbprint to `node_id`.
+- `denied`: terminal. The Node MUST discard the pairing state (including the candidate `node_key` and `node_nonce`), MUST NOT reuse that `pairing_id`, and MAY start a fresh `POST /pair` with a newly generated `node_key` and `node_nonce`. It SHOULD wait at least 5 seconds before the new `POST /pair` and MUST honor `429 SYS801` `Retry-After`.
+- **Expired / discarded**: never a 200 status. Any `GET /pair/{id}` on an expired or discarded pairing returns **`410 AUT206`**. After `410 AUT206` the Node MUST discard the pairing state and MUST NOT retry the same `pairing_id`; it MAY start a fresh `POST /pair` with a new `node_key`/`node_nonce` under the same backoff rule.
+- **`403 AUT205` (`pairing: "closed"`)**: the Node MUST stop attempting `POST /pair` until discovery again reports `pairing: "approval"`.
+- A pre-reveal `GET /pair/{id}` returns `401 AUT201` (§14).
 
 ### GET/PUT /node/v0/keys
 
-- `GET`: `{"server_key": ..., "next_server_key": null}` (signed by active `server_key`). During server key rotation, `next_server_key` is distributed before cutover.
-- `PUT`: `{"node_key": ...}`. **MUST** be dual-signed by old key (`sig1`) and new key (`sig2`). Reject identical key or key already bound to another `node_id` (`409 TRN107`). An invalid signature on either signature returns `401 AUT202`; a replayed `nonce` on either `sig1` or `sig2` returns `401 AUT203 SIGNATURE_REPLAY` (§14). Success returns `204`. Administrators may revoke any Node at any time.
+- `GET`: `{"server_key": ..., "next_server_key": null}` (signed by active `server_key`). During server key rotation, `next_server_key` is distributed before cutover (see "Server key rotation & `next_server_key`" below).
+- `PUT`: `{"node_key": ...}`. **MUST** be dual-signed by old key (`sig1`) and new key (`sig2`). Reject identical key or key already bound to another `node_id` — including a revoked `node_id` — (`409 TRN107`). An invalid signature on either signature returns `401 AUT202`; a replayed `nonce` on either `sig1` or `sig2` returns `401 AUT203 SIGNATURE_REPLAY` (§14). Success returns `204`; the response is signed by the active `server_key` and binds `sig1` (§4). Administrators may revoke any Node at any time.
 
-### Abuse Protection (MUST)
+#### Node lifecycle, revocation & recovery (MUST)
 
-- Per-IP and global rate limits; pending pairing queue cap (server-configurable, default `128`); automatic expiry purge.
+- **Revocation (`AUT201`)**: an administrator may revoke any Node at any time; the Server then returns `401 AUT201` (signed with the active `server_key`) to every request signed by that `node_key`, including `PUT /keys`. On a verified `AUT201` the Node MUST: stop accepting new jobs and terminate or report any running jobs (do not retry them), delete the stored `node_key`, `e2ee_key` and cached pairing/`server_key` state, and enter the unpaired state. It MUST NOT retry the revoked key. To return to service, the Node MUST generate a **new `node_key`** and complete a fresh `POST /pair` → `reveal` → human confirmation. Every successful pairing creates a **new `node_id`**; a revoked `node_id` and its key thumbprint are never reactivated or rebound (a `PUT /keys` presenting a revoked key fails with `401 AUT201`, and a `reveal` committing a revoked key with `409 TRN107`). Administrators re-grant permissions to the new `node_id`; the old record stays for audit.
+- **Lost private key / new machine**: a Node without its `node_key` cannot `PUT /keys` (the dual signature requires the old key) and there is **no** protocol flow to replace the key of an existing `node_id`. Recovery is revocation + re-pair: the administrator revokes/removes the old `node_id`, and the Node pairs as a new identity with a new `node_key` (new `node_id`). An administrator MAY copy grants to the new `node_id` in the admin UI, but the identity change always goes through the human confirmation code.
+- **Compromised key / rotation failure**: if the old key may be compromised, the administrator revokes the `node_id` first; a revoked key can no longer complete `PUT /keys` (`401 AUT201`). A `PUT /keys` that fails (`401 AUT201`/`AUT202`/`AUT203`, `409 TRN107`) leaves the Node in its previous state: the Node keeps using the existing `node_key` only while the Server still accepts it, otherwise it follows the revocation flow above.
+- **Server key rotation & `next_server_key` cutover**: `next_server_key` is delivered only inside a response signed by the current `server_key` (e.g. `GET /keys`; it MAY be included in any signed response). The Node MUST verify that response with the current `server_key` first, then remember `next_server_key` as an authorized, not-yet-active Server key. From then on it MUST accept response signatures whose `keyid` is the current `server_key` **or** that exact `next_server_key`, and reject all others. When a response arrives signed by `next_server_key`, the Node MUST promote it: `server_key := next_server_key`, clear `next_server_key`, persist both, and keep verifying against the new active key. Until promotion happens the old `server_key` stays valid. A rotation that skips the distribution step yields an unknown `keyid` and is rejected as a verification failure (§4); the Node may then `GET /keys` again to learn the key (signed by the new active key). The Node SHOULD refresh `GET /keys` after reconnect.
+- **`e2ee_key` rotation grace period**: when a peer publishes a new `e2ee_key` (`PUT /e2ee`), each peer MUST keep the previous `e2ee_key` available for decrypting requests for a default grace period of **300 seconds** from that publication; only after the grace period does a stale `kid` return `409 CRP304` (which triggers `PUT /node/v0/e2ee`). Peers SHOULD encrypt with the peer's newest received `e2ee_key` as soon as it is known.
+
+### Abuse Protection & pairing error responses (MUST)
+
+- Per-IP and global rate limits apply to the pairing endpoints (`POST /pair`, `POST /pair/{id}/reveal`, `GET /pair/{id}`). A request over a rate limit returns **`429 SYS801 RATE_LIMITED`** with a `Retry-After` header (seconds; covered by the response signature when present). This is the single error code for pairing rate limiting.
+- **Pending pairing queue cap**: at most `pending_pairing_max` (server-configurable, default `128`) pairings may be pending/revealed at once — one slot per pairing created by `POST /pair`; `GET /pair/{id}` long-polls and `reveal` do not consume extra slots. When the queue is full, `POST /pair` returns **`429 SYS801`** with `Retry-After` (the Server SHOULD use at least the time until the earliest pending pairing expires). Queue-full rejections are a capacity response: they MUST NOT count toward per-IP abuse bans or suspension.
+- **Expiry purge**: expired pairings are purged automatically and free their slot; any access to a purged `pairing_id` returns `410 AUT206` (indistinguishable from an expired pairing).
+- **`pairing: "closed"`**: `POST /pair` returns `403 AUT205`. Pairings already created keep their normal lifecycle (`reveal`, `GET /pair/{id}` polling, approval/denial, expiry) and are not blocked by closing new pairings.
 - Pre-signature request body cap: **4 KiB**.
 - `name`: max **64 UTF-8 runes**, no control characters.
+- The confirmation-code mismatch lockout (3 attempts per `pairing_id`) is independent of rate limiting; both may apply to the same attempt.
 
 ## 4. HTTP Message Signatures
 
@@ -289,6 +322,7 @@ Signature: sig1=:...:
 - `nonce`: REQUIRED on every response; minimum 16 random bytes (unpadded base64url, max 128 chars), unique per Server `keyid` within the replay window (retained ≥ 180s with bounded eviction). The Node MUST track response nonces per `keyid` and MUST reject a response whose nonce was already seen (a replayed response).
 - Covered components are those in the response row of the table above, including `"signature";req;key="sig1"` (the original request signature) whenever the request was signed. This binds the response to one request, and the Node MUST verify that binding.
 - `PUT /keys`: the response is signed by the active `server_key` (not by the Node's old or new key) and binds the old key's request signature `sig1` via `"signature";req;key="sig1"`.
+- `POST /pair` `201`: the response is signed with the `server_key` carried in its own body (self-signed trust-on-first-use; `keyid` = thumbprint of that `server_key`), with **no** `"signature";req;key="sig1"` component because the request is unsigned. The Node MUST verify it against the body's `server_key` before use and pins it only after approval (§3 "Initial trust anchor").
 - The Node MUST verify `@status`, `content-digest` (when present), `created`, `nonce`, `keyid`, and the signature before using the response body. An unsigned or unverifiable response is rejected as a verification failure: the Node MUST NOT act on its body and treats it like a transport failure (it may retry with a fresh request nonce, up to the usual backoff).
 
 ## 5. End-to-End Encryption (E2EE)
@@ -358,7 +392,7 @@ Unsupported peer sends `{"supported": false, "policy": "off"}`. Node **MUST** ve
   - **Request**: `method`, `@authority`, `path+query`, `sig keyid`, `nonce`, `node-e2ee`, `node-range` (empty if absent), `content-range` (empty if absent).
   - **Response**: `status`, `method`, `path+query`, `server keyid`, `original request nonce`, `node-e2ee`, `node-range` (the response `Node-Range` header value; empty if absent).
 - **Encrypt then sign.** Empty bodies (`GET`, `204`) are not encrypted.
-- Key rotation: peers SHOULD briefly retain the previous `e2ee_key` for decrypting in-flight requests; stale `kid` beyond grace period returns `409 CRP304` triggering `PUT /node/v0/e2ee`.
+- Key rotation: peers MUST retain the previous `e2ee_key` for decrypting in-flight requests for a default grace period of **300 seconds** after publishing the new key; a stale `kid` beyond the grace period returns `409 CRP304` triggering `PUT /node/v0/e2ee` (§3).
 - Size limits (`chunk_max_bytes`, `frame_max_bytes`) apply to the **plaintext payload** before the +81 byte HPKE overhead.
 
 ## 6. Ping/Pong & Heartbeat
@@ -376,6 +410,12 @@ Default interval `15s`; offline after `45s` (`offline_stop_sec = 3 × heartbeat_
   "stopped": false,
   "manifest_hash": "sha256:...",
   "running_jobs": ["j_1"],
+  "software": "suzume-node/0.2.0",
+  "platform": "windows/amd64",
+  "elevated": true,
+  "features": {"std.input.overlay": true},
+  "limits": {"screenshot_max_bytes": 20971520, "content_max_bytes": 1073741824},
+  "targets": [{"id": "esp32-lab-1", "online": true}],
   "metrics": {"cpu_percent": 12.5, "mem_used": 4200000000, "mem_total": 17000000000}
 }
 ```
@@ -396,6 +436,9 @@ Default interval `15s`; offline after `45s` (`offline_stop_sec = 3 × heartbeat_
 - While stopped, no new jobs may start (**MUST**).
 - If unreachable beyond `offline_stop_sec`, desktop/hardware control operations MUST halt.
 - Client HTTP poll timeout MUST exceed `poll_wait_sec` (e.g., `poll_wait_sec + 15s = 45s`).
+- **Request fields** (all optional except `stopped`): `software` (version string like `suzume-node/0.2.0`; SHOULD be sent on every heartbeat and MUST be sent when it changes after a self-update), `platform` (`<os>/<arch>`), `elevated` (true while the Node process runs with administrator/root privileges — used by the Server when it judges `std.shell.exec` `elevated: false`), `features{}` (boolean capability map, keys follow the 3-prefix rule; standard flag `std.input.overlay` = the Node can visibly display the `actor.overlay` indicator), `limits{}` (Node-side limits, §7), and `targets[]` (`[{"id", "online"}]` availability of each manifest target; a target not reported online is treated as offline and jobs for it get `SYS804`).
+- **`metrics` units**: `cpu_percent` is `0..100` (percent of total CPU capacity, not scaled to 100×cores); `mem_used` and `mem_total` are **bytes** (integers), not KiB.
+- **`manifest_required: true`**: the Server has no usable manifest for this Node (never received, or Server state was lost). The Node MUST immediately send the complete `PUT /node/v0/manifest` before its next heartbeat and MUST NOT accept any job until it has; it MUST NOT wait for a job or a timer. Approval status of operations/docs is polled with `GET /node/v0/manifest` (§7) — that is not signalled by `manifest_required`.
 - **`security_reload: true`**: `disabled[]` or security advisories changed; the Node MUST re-fetch `GET /.well-known/suzume-node`, fetch and verify the signed bundle referenced by `signed_bundle` (§3), re-apply the verified kill-switch (default-deny disabled operations with `AUT205`), and refresh trust material. If verification fails, the last verified `disabled[]` stays in force (sticky kill-switch).
 - **`protocol_reload: true`**: advertised protocol versions, transports, signature algorithms, E2EE suites, or experimental features changed; the Node MUST re-fetch discovery and re-negotiate if needed. Both flags default to `false`.
 
@@ -403,14 +446,14 @@ Active Server-to-Node liveness probe uses job operation `std.node.ping`.
 
 ## 7. Manifest (Capabilities, Mounts, Targets & Docs)
 
-### PUT /node/v0/manifest
+### GET/PUT /node/v0/manifest
 
-Replaces the full manifest atomically. `manifest_hash` is the SHA-256 of the RFC 8785 JCS canonicalized manifest.
+`PUT` replaces the full manifest atomically. `GET /node/v0/manifest` returns the same status document as the `PUT` response (`manifest_hash`, `operations[]`, `docs[]` with `approved | pending | rejected`) so a Node can poll approval/rejection status without re-sending the manifest. `manifest_hash` is the SHA-256 of the RFC 8785 JCS canonicalized manifest.
 
 ```json
 {
   "targets": [
-    {"id": "esp32-lab-1", "title": "Lab Sensor", "tags": ["mcu", "ble"]}
+    {"id": "esp32-lab-1", "title": "Lab Sensor", "tags": ["mcu", "ble"], "operations": ["std.node.*", "std.fs.stat"], "mounts": ["/"]}
   ],
   "mounts": [
     {
@@ -419,9 +462,14 @@ Replaces the full manifest atomically. `manifest_hash` is the SHA-256 of the RFC
       "case_sensitive": false,
       "access": "rw",
       "allowed_mime": ["*/*"],
-      "backend": "local"
+      "backend": "local",
+      "max_file_bytes": 1073741824,
+      "supports_if_match": false,
+      "supports_symlinks": false
     }
   ],
+  "features": {"std.input.overlay": true},
+  "limits": {"screenshot_max_bytes": 20971520, "content_max_bytes": 1073741824},
   "operations": [
     {
       "name": "std.fs.read",
@@ -452,14 +500,31 @@ Response:
 }
 ```
 
-- `status`: `approved` | `pending` | `rejected`. Unapproved operations never execute. Changing an operation's definition resets its status to `pending`.
+- `status`: `approved` | `pending` | `rejected`. Unapproved operations never execute. Changing an operation's definition resets its status to `pending`. Poll the current status with `GET /node/v0/manifest` (same response shape as the PUT response).
 - `risk`: `read` | `write` | `destructive` (advisory; Server owns authorization).
 - **Naming**: 3 prefixes only — `std.<domain>.<action>` (official stable), `dev.<domain>.<action>` (official experimental, default OFF), `x.<reverse-domain>.<action>` (third-party). Characters: lowercase `[a-z0-9._-]`, no empty segments, ≤ 128 chars, `x.` needs ≥ 4 segments. See §1.5.
-- **`mounts[]`**: Required for the unified POSIX mapping and the `std.fs.*` `path_mode` contract (§7). Authorization and path-case comparisons **MUST** run against native paths using `path_style` and `case_sensitive`.
-- **`targets[]`** (optional): Declares bridged sub-devices (e.g., MCUs behind a gateway Node) without inventing a separate protocol layer.
+- **`mounts[]`**: Required for the unified POSIX mapping and the `std.fs.*` `path_mode` contract (§7). Authorization and path-case comparisons **MUST** run against native paths using `path_style` and `case_sensitive`. Each mount entry:
+  - `mount` (required): POSIX virtual mount point (`/`, `/c`, `/photos`), pattern `^/(?:[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*)?$`. Mount values MUST be unique within a manifest (duplicate `mount` values are rejected with `400 TRN101`).
+  - `path_style` (required): `windows` | `posix` | `virtual_root`; `case_sensitive` (required): boolean.
+  - `access` (required): `ro` | `rw` only. `ro`: read-only — any mutating `std.fs.*` operation (`write`, `mkdir`, `move`, `delete`) on the mount fails with `OPS715 OS_ACCESS_DENIED`. `rw`: create, modify, delete, and move within the mount are permitted (subject to the operation's own rules). The earlier, undefined `append` value is removed.
+  - `allowed_mime[]` (optional): MIME allow-list of case-insensitive type/subtype patterns with `*` wildcards (`text/*`, `image/*`, `*/*`; parameters such as `charset` are ignored). Default `["*/*"]` (all types). Enforced on `std.fs.write` uploads (`args.content.mime_type`) and `std.fs.read` downloads; a disallowed type fails with `OPS718 UNSUPPORTED_PARAMETER`.
+  - `backend` (optional): implementation-defined backend identifier (`local`, `smb`, `sftp`, `virtual`, ...), default `local`. Informational for Server UIs only; the Server MUST NOT depend on specific values, and `std.fs.*` semantics are identical for every backend.
+  - `max_file_bytes` (optional integer ≥ 0): maximum size of a single file on the mount in bytes; `0` or absent = no mount-specific limit (discovery `content_max_bytes` still applies). A `std.fs.write` whose `content.size` exceeds the limit (or would grow the file past it) fails with `OPS719 ENCODE_TOO_LARGE`, and `std.fs.read` of a file larger than the limit also fails with `OPS719`.
+  - `supports_if_match` (optional boolean, default `false`): whether `std.fs.write` with `if_mode: "if_match"` is supported on this mount. When `false`, `if_mode: "if_match"` fails with `OPS718 UNSUPPORTED_PARAMETER` (when `true`, a SHA-256 mismatch still returns `DAT603`).
+  - `supports_symlinks` (optional boolean, default `false`): whether symlinks/junctions exist or may be followed on this mount. When `false`, any access that resolves through a symlink fails with `OPS702 SYMLINK_FORBIDDEN`, and no `std.fs.*` operation creates symlinks. When `true`, symlinks may exist but escaping the mount still fails with `OPS701`/`OPS702` (§14).
+- **Mount resolution with overlapping prefixes (MUST)**: the Server maps a POSIX path to the mount with the **longest segment-wise prefix match** — with mounts `/` (root) and `/c`, `/c/Users/x` resolves to mount `/c` and `/etc/hosts` to `/`; `/cfg` does not match mount `/c` (prefixes match on whole path segments only). The Server passes the winning `mount` value in `std.fs.*` args. A `mount` argument not declared in the manifest is rejected by the Node with `OPS701 PATH_MISMATCH`.
+- **`targets[]`** (optional): Declares bridged sub-devices (e.g., MCUs behind a gateway Node) without inventing a separate protocol layer. Each target:
+  - `id` (required): target identifier (also used as `target_id` on jobs/events/requests); `title` and `tags[]` are display metadata.
+  - `operations[]` (optional): allow-list of operation-name patterns exposed through this target — exact names or trailing-`*` globs (e.g. `std.fs.*`, `std.node.*`). Absent or empty: every operation in the Node manifest is available through the target. A job with this `target_id` may invoke only matching operations; the Server MUST NOT dispatch a non-matching job and the Node rejects such an ack with `OPS709`.
+  - `mounts[]` (optional): allow-list of `mount` values from `mounts[]` available through this target. Absent or empty: all manifest mounts. A job with this `target_id` may use only these mounts; a value not declared in `mounts[]` makes the manifest invalid (`400 TRN101` on `PUT /manifest`).
+  - **Availability**: `PUT /manifest` is a static declaration; a Node that declares `targets[]` SHOULD report each target's runtime `online` state in every heartbeat (`targets: [{id, online}]`, §6). The Server treats a target not reported online as offline and returns `SYS804 UNAVAILABLE` for jobs targeting it.
+- **`operations[].resources[]`** (optional): lists the resources an operation touches, used for approval scoping `(requester_id, node_id, operation, resource)` (§10). Each entry is `{"arg": "<input-schema property name>", "type": "<resource kind>"}`; `arg` names the input property holding the resource value (string, or array of strings). Standard `type` values: `path` (file/directory path), `process` (executable/command), `screen` (screen/window capture surface), `input` (keyboard/mouse injection target), `clipboard`, `device` (hardware device such as KVM power or a sensor), `model` (AI model identifier), `network` (remote endpoint/URL). Custom type names MUST follow the 3-prefix naming rule (e.g. `x.io.github.alice.gpu`). When `resources[]` is omitted the operation is approval-scoped to `(requester_id, node_id, operation)` only.
+- **`features{}`** (optional, top-level manifest): boolean Node capability map, keys follow the 3-prefix naming rule (`std.*`, `dev.*`, `x.*`). Standard flag: `std.input.overlay` — the Node can visibly display the `actor.overlay` indicator; when it is `false` or absent and `actor.overlay` is `true`, `std.input.send` fails closed in an overlay-less environment (`OPS709`, §14). The same map is reported in `heartbeat.features` (§6) and `std.node.info` output.
+- **`limits{}`** (optional, top-level manifest): Node-side limits — `content_max_bytes`, `chunk_max_bytes`, `frame_max_bytes`, `screenshot_max_bytes` (integers ≥ 1); absent fields fall back to discovery `limits` / `default_limits`. `screenshot_max_bytes` is the maximum encoded screenshot size the Node produces; a larger `max_bytes` request fails with `OPS719`.
 - **`docs[]`** (optional): Server **MUST** quarantine Node-supplied documentation in an isolated `node_docs` store (never mixed into `guides` / `briefing`) until explicitly approved by a human.
   - Each doc entry carries a content hash (`hash`, `sha256` of the UTF-8 content bytes). The Server verifies/recomputes it and keys approval by `(doc id, hash)`.
   - **Any content change resets the doc's status to `pending`** (quarantined again until a human re-approves it).
+  - Docs approval/rejection status is returned in `GET /node/v0/manifest` (`docs[].status`: `approved` | `pending` | `rejected`).
 - **`exclusive`**: Operations sharing the same `exclusive` lock group allow one active session at a time. Lock group names follow the 3-prefix rule; standard groups in v0.1 are `std.desktop.session`, `std.desktop.capture`, and `std.kvm.power` (target-scoped when `target_id` is present). Released immediately on job completion/cancel/offline, or after **30s** idle (extended by active `events` / `heartbeat`). Contention returns `409 JOB503`.
 
 ### Path contract for `std.fs.*` (`path_mode`)
@@ -652,18 +717,18 @@ Error envelope (wire):
 | `TRN104` | `UNSUPPORTED_MEDIA_TYPE` | 415 | `http` | `false` | Returned when an endpoint receives an unexpected media type (e.g., non-image type on /live, or missing `application/suzume-node-e2ee` when E2EE is active). |
 | `TRN105` | `UNSUPPORTED_VERSION` | 426 | `http` | `false` | The Node-Protocol version or URL path is not supported. The error object includes supported_versions[] listing the versions the Server accepts (e.g. ["0.1"]). The Node negotiates via GET /.well-known/suzume-node and selects the highest mutually supported version. |
 | `TRN106` | `NOT_FOUND` | 404 | `both` | `false` | Returned for unknown pairing_id, job_id, request_id, target_id, or endpoint path. |
-| `TRN107` | `CONFLICT` | 409 | `both` | `false` | Returned on mismatched duplicate submissions (e.g., different result payload for same job_id, duplicate node_key bound to another node_id, or conflicting request_key payload). |
-| `AUT201` | `UNAUTHORIZED` | 401 | `http` | `false` | Returned when a required signature is missing, keyid is not bound to an approved node_id, or the node has been revoked. |
+| `TRN107` | `CONFLICT` | 409 | `both` | `false` | Returned on mismatched duplicate submissions (e.g., different result payload for same job_id, duplicate node_key bound to another node_id including a revoked node_id, or conflicting request_key payload). |
+| `AUT201` | `UNAUTHORIZED` | 401 | `http` | `false` | Returned when a required signature is missing, keyid is not bound to an approved node_id, or the node has been revoked. On a verified AUT201 a Node MUST stop, discard its stored node_key/e2ee_key and re-pair with a new node_key (new node_id). |
 | `AUT202` | `SIGNATURE_INVALID` | 401 | `http` | `false` | Returned when RFC 9421 ecdsa-p256-sha256 (raw 64-byte r||s) verification fails, @authority does not match configured base_url, or Content-Digest does not match wire octets. |
 | `AUT203` | `SIGNATURE_REPLAY` | 401 | `http` | `false` | Each request nonce must be unique per keyid within the replay window (minimum 180 seconds). On dual-signed PUT /keys, a replayed nonce on either sig1 or sig2 returns AUT203 (invalid signatures return AUT202). |
 | `AUT204` | `CLOCK_SKEW` | 401 | `http` | `true` | Error object includes server_time (RFC 3339 UTC). The Node computes an in-memory clock offset without altering the OS clock and may retry once. |
 | `AUT205` | `FORBIDDEN` | 403 | `both` | `false` | Also returned when pairing is closed, an unapproved operation is invoked, or an operation is disabled by the disabled[] security kill-switch (default-deny). |
-| `AUT206` | `PAIRING_EXPIRED` | 410 | `http` | `false` | Returned when reveal or status polling targets an expired pairing_id, a commitment-mismatch-discarded pairing_id, or a pairing_id discarded after 3 mismatched confirmation-code attempts. |
+| `AUT206` | `PAIRING_EXPIRED` | 410 | `http` | `false` | Returned on any access (reveal or status polling) to an expired or discarded pairing_id: expired before approval, discarded by a commitment/reveal mismatch, or discarded after 3 mismatched confirmation-code attempts. |
 | `AUT207` | `NODE_STOPPED` | 403 | `both` | `false` | No new jobs may start while either Node-side or Server-side stopped is true. A stopped Node refuses a new job with AUT207 in the ack rejection (accepted=false with error) or reports AUT207 in result.error when a job stops mid-run. |
 | `CRP301` | `E2EE_REQUIRED` | 403 | `http` | `false` | Returned on production endpoints when policy requires E2EE and the request was sent in plaintext, when the selected E2EE suite is disabled by disabled[], or when negotiation is blocked because one side has policy=require and the other has supported=true with policy=off (blocked mode). The Node should re-run PUT /node/v{major}/e2ee. |
 | `CRP302` | `E2EE_UNSUPPORTED` | 501 | `http` | `false` | Returned when either side enforces policy=require against a peer with supported=false (negotiation is blocked and plaintext production requests fail with HTTP 501). |
 | `CRP303` | `E2EE_DECRYPT_FAILED` | 400 | `http` | `false` | Returned when the encrypted body is shorter than 81 bytes (65-byte enc + 16-byte GCM tag), AAD mismatches, or ciphertext is corrupted. |
-| `CRP304` | `E2EE_KEY_MISMATCH` | 409 | `http` | `true` | Triggered during key rotation when a peer uses a stale kid outside the grace period. Re-run PUT /node/v{major}/e2ee and retry. |
+| `CRP304` | `E2EE_KEY_MISMATCH` | 409 | `http` | `true` | Triggered during key rotation when a peer uses a stale kid outside the grace period (default 300 seconds after the peer published its new e2ee_key). Re-run PUT /node/v{major}/e2ee and retry. |
 | `ENC401` | `UNSUPPORTED_CHARSET` | 415 | `both` | `false` | Raw passthrough modes never fail with this error; it is returned only when explicit transcoding is requested for an unknown or unsupported charset. |
 | `ENC402` | `INVALID_ENCODING` | 422 | `both` | `false` | Returned only when strict transcoding is explicitly requested. For lossless transport, use encoding=base64 with raw bytes and charset=unknown or the declared IANA name. |
 | `JOB501` | `SEQUENCE_GAP` | 409 | `http` | `true` | Error object includes last_seq. The Node must resend missing events starting from last_seq + 1. |
@@ -683,7 +748,7 @@ Error envelope (wire):
 | `OPS707` | `ELEVATION_FAILED` | 403 | `result` | `false` | Nodes MUST NOT silently elevate when standard-privilege execution fails. |
 | `OPS708` | `COMMAND_FAILED` | 200 | `result` | `false` | Reported in job result.error alongside output.exit_code. In POST /node/v{major}/jobs/{id}/result, report state="failed" with OPS708 in result.error and exit_code in result.output. |
 | `OPS709` | `UNSUPPORTED_OPERATION` | 501 | `both` | `false` | Returned when an operation is absent from the node manifest, platform-unsupported, or disabled by disabled[]. |
-| `SYS801` | `RATE_LIMITED` | 429 | `both` | `true` | Wait at least Retry-After seconds before retrying. Retry-After is covered by the response signature when present. |
+| `SYS801` | `RATE_LIMITED` | 429 | `both` | `true` | Wait at least Retry-After seconds before retrying. Used for rate limits on pairing endpoints (POST /pair, reveal, GET /pair/{id}) and when the pending pairing queue is full (pending_pairing_max); queue-full rejections do not count toward IP bans. Retry-After is covered by the response signature when present. |
 | `SYS802` | `QUOTA_EXCEEDED` | 429 | `result` | `false` | Generic error for Node-local quotas (e.g., AI inference billing, API credits, hardware duty cycle). Reported in result.error when the Node's quota or budget is exhausted. |
 | `SYS803` | `INTERNAL_ERROR` | 500 | `both` | `true` | Retry with exponential backoff up to 60 seconds with jitter. |
 | `SYS804` | `UNAVAILABLE` | 503 | `both` | `true` | Returned when the server or a bridged sub-device (target) is offline or restarting. |
@@ -694,11 +759,11 @@ Error envelope (wire):
 | `OPS712` | `ELEMENT_AMBIGUOUS` | 409 | `result` | `true` | The specified element_id matched multiple UI elements or the matched element is disabled. |
 | `OPS713` | `IMAGE_LIMIT_EXCEEDED` | 413 | `result` | `false` | Screenshot dimensions or total pixel count exceeded the limit (16384x16384 and 64M pixels). |
 | `OPS714` | `ALREADY_EXISTS` | 409 | `result` | `false` | Target already exists (e.g., std.fs.write with if_mode="create_only", or std.fs.mkdir when the directory exists and parents is false). |
-| `OPS715` | `OS_ACCESS_DENIED` | 403 | `result` | `false` | Returned when the OS denies access to the target (ACL/permission denied, sharing violation, read-only or in-use file). |
+| `OPS715` | `OS_ACCESS_DENIED` | 403 | `result` | `false` | Returned when the OS denies access to the target (ACL/permission denied, sharing violation, read-only or in-use file) or when a mutating std.fs.* operation targets a mount whose access is "ro". |
 | `OPS716` | `TARGET_NOT_FOUND` | 404 | `result` | `false` | Returned when the target does not exist: a file or directory for std.fs.stat/read/move/delete, an unknown window_id, an unknown monitor:n, or an unknown element_id. Protocol identifiers such as job_id or pairing_id use TRN106 instead. |
 | `OPS717` | `COMMAND_LAUNCH_FAILED` | 500 | `result` | `false` | Returned when std.shell.exec cannot start the process (executable or shell not found, spawn failed). Distinct from OPS708, which reports a process that started and exited non-zero. |
-| `OPS718` | `UNSUPPORTED_PARAMETER` | 400 | `result` | `false` | Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format="webp", a pinch action, system_action="lock_screen", or capture_mode="wgc" on Linux). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation. |
-| `OPS719` | `ENCODE_TOO_LARGE` | 413 | `result` | `false` | Returned when the encoded output cannot fit the requested max_bytes budget (e.g., a screenshot or file whose encoded size exceeds max_bytes). Distinct from OPS713, which is about dimensions and pixel count. |
+| `OPS718` | `UNSUPPORTED_PARAMETER` | 400 | `result` | `false` | Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format="webp", a pinch action, system_action="lock_screen", capture_mode="wgc" on Linux, if_mode="if_match" on a mount with supports_if_match=false, or a mime_type outside the mount's allowed_mime). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation. |
+| `OPS719` | `ENCODE_TOO_LARGE` | 413 | `result` | `false` | Returned when the encoded output cannot fit the requested max_bytes budget (e.g., a screenshot or file whose encoded size exceeds max_bytes) or when a file exceeds the mount's max_file_bytes (std.fs.write that would exceed it, std.fs.read of a larger file). Distinct from OPS713, which is about dimensions and pixel count. |
 | `DAT606` | `IO_ERROR` | 500 | `result` | `true` | Returned when an underlying I/O operation fails mid-transfer or mid-write (disk full, broken pipe, read/write error). Retryable for idempotent operations. |
 
 ### 11.2 Error Mapping for `std.*` Failures
@@ -728,8 +793,8 @@ Canonical machine-readable definitions (full JSON Schemas) are in [`operations.j
 
 | Operation | Risk | Exclusive | Idempotent | Summary |
 | --- | --- | --- | --- | --- |
-| `std.node.ping` | read | — | true | Returns `{"time": "..."}` |
-| `std.node.info` | read | — | true | Returns runtime OS, arch, timezone, `default_charset`, `supported_charsets[]`, `software` |
+| `std.node.ping` | read | — | true | Returns `{"time": "..."}` (RFC 3339 UTC) |
+| `std.node.info` | read | — | true | Returns runtime OS, arch, timezone, `default_charset`, `supported_charsets[]`, `software`, plus optional `elevated`, `session_id`, `dpi_awareness`, `capture_backends[]`, `features{}`, `limits{}` |
 | `std.shell.exec` | destructive | — | false | Execute command (`command` ≤ 32 KiB, `cwd` ≤ 4 KiB, `shell?`, `args[]?`, `env?`, `stdin?`, `elevated?`, `output_encoding?`: `"raw"` default or IANA name / `cp932` / `ms932` / `"utf-8"`) |
 | `std.fs.list` | read | — | true | Max 2000 entries + `truncated` + optional `cursor`/`next_cursor`; optional `raw_name_base64` (unpadded base64url) / `name_charset` |
 | `std.fs.stat` | read | — | true | Single-entry metadata (`exists`, `kind`, `size`, `modified_at`, `sha256?`) |
@@ -820,8 +885,11 @@ Every release tag `v<major>.<minor>.<patch>` of this repository ships the specif
 - **Desktop, lock separation & input (`std.desktop.*` / `std.input.*`)**: `std.desktop.screenshot` uses `exclusive: "std.desktop.capture"` so `live: true` streams do not block `std.input.send` (`std.desktop.session`). Supports cross-platform `capture_mode` / `actual_capture_mode` (`wgc`, `gdi`, `screencapturekit`, `pipewire`, `xshm`, `mediaprojection`, `replaykit`, `v4l2`, `ipmi`, `framebuffer`) and `coord_space` (`physical_virtual_desktop`, `logical_points`, `dp`, `framebuffer`). Enforces max `16384x16384` and `64M` pixels (`OPS713`). `output_schema` branches via `oneOf` (single capture vs `live: true`). `std.desktop.elements` returns `truncated: true` when > 500 elements exist. `std.desktop.window` requires `x`/`y` for `move` and `width`/`height` (`>= 1`) for `resize`. `std.input.send` requires non-empty `window_id` and `capture_id` or `element_id` (`OPS712` on ambiguous/disabled element). Held keys/mouse buttons MUST be released on error, cancellation, or job completion. Combined wait duration across `wait`, `long_press` (max `30000` ms), `drag`/`swipe`, and `type_keys` delays MUST NOT exceed 60s. Key names follow `$defs/canonical_key_names` (`OPS709` if unsupported).
 - **Clipboard & security**: `std.clipboard.set` accepts `text` XOR `data_base64` (`oneOf`). `std.clipboard.get` and `paste` MUST respect OS password-manager/concealed clipboard exclusion markers (`ExcludeClipboardContentFromMonitorProcessing`, `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`, `EXTRA_IS_SENSITIVE`).
 - **KVM & Model**: `std.kvm.power` supports `on`/`off`/`reset`/`cycle`/`status`, optional `boot_device`, `force` (restricted to `off`/`reset`/`cycle`), and `state: "transitioning"`. `std.model.generate` accepts `messages` (`minItems: 1`) XOR `prompt` (`oneOf`), streams via `model_delta` events, and reports `result.usage` as a sibling of `result.output`.
-- **Supporting schemas in `operations.json`**: `$defs` includes machine-readable schemas for `content_ref` (`args.content`), `manifest_mount`, `manifest_target`, `manifest_doc`, `actor`, `job_event`, `node_event`, and `canonical_key_names`.
+- **Supporting schemas in `operations.json`**: `$defs` includes machine-readable schemas for `content_ref` (`args.content`), `manifest_mount`, `manifest_target`, `manifest_doc`, `actor`, `job_event`, `node_event`, `canonical_key_names`, `prefixed_name`, `feature_flags`, and `node_limits` (the last three mirror `protocol.json`).
 - **Error codes & scopes**: `TRN101`, `TRN103`, `TRN106`, `TRN107`, `AUT205`, `AUT207`, `DAT601`, `DAT603`, and `SYS801` have `scope: "both"`. Added `JOB504` (`JOB_TIMEOUT`), `JOB505` (`JOB_CANCELLED`), `OPS710` (`DIR_NOT_EMPTY`), `OPS711` (`ROOT_DELETE_FORBIDDEN`), `OPS712` (`ELEMENT_AMBIGUOUS`), `OPS713` (`IMAGE_LIMIT_EXCEEDED`), `OPS714` (`ALREADY_EXISTS`), `OPS715` (`OS_ACCESS_DENIED`), `OPS716` (`TARGET_NOT_FOUND`), `OPS717` (`COMMAND_LAUNCH_FAILED`), `OPS718` (`UNSUPPORTED_PARAMETER`), `OPS719` (`ENCODE_TOO_LARGE`), and `DAT606` (`IO_ERROR`, retryable). `JOB502` is named `OPERATION_HASH_MISMATCH` (the code `JOB502` is unchanged; the v0.1.0 name `MANIFEST_HASH_MISMATCH` was misleading). A heartbeat `manifest_hash` mismatch is handled by the Server with `manifest_required` (§6), not by `JOB502`. `http_status` of `result`-scope codes is advisory only (§11).
+- **Pairing trust, states & lockout**: the `POST /pair` `201` response is self-signed by the `server_key` in its own body (`keyid` = that key's thumbprint; `"signature";req` omitted); the Node verifies it before use and pins `server_key` only after approval with the human-confirmed confirmation code. `GET /pair/{id}` returns 200 only for `pending` | `approved` | `denied`; `expired` and `discarded` pairings — including commitment/reveal mismatch and 3 mismatched confirmation-code attempts — always return `410 AUT206` (a `reveal` replay with the identical payload is idempotent `204`; a different payload discards the pairing and returns `410 AUT206`). Confirmation codes are the first 5 SHA-256 digest bytes as a big-endian 40-bit value, emitted MSB-first as 8 Crockford Base32 characters (`(v >> (35 - 5*i)) & 0x1F`). Approval is addressed by `(pairing_id, code)` and mismatches are counted per `pairing_id`. `pending_pairing_max` overflow and pairing rate limits return `429 SYS801` with `Retry-After`; queue-full rejections do not count toward IP bans; `pairing: "closed"` blocks only new `POST /pair` (`403 AUT205`) and leaves existing pairings running. After `denied` or `410 AUT206` the Node discards the pairing state and uses a fresh `POST /pair` with a new `node_key` (backoff ≥ 5 s, honoring `Retry-After`).
+- **Node lifecycle & key rotation**: a verified `401 AUT201` (revoked or unknown key) requires the Node to stop, delete its stored keys, and re-pair with a new `node_key` → new `node_id`; revoked `node_id`s and key thumbprints are never reused, and there is no in-place key replacement for a lost key (revoke + re-pair). `next_server_key` is trusted only when received inside a response signed by the current `server_key`; the Node accepts either key and promotes `next_server_key` when a response arrives signed by it. The `e2ee_key` rotation grace period is 300 seconds.
+- **Heartbeat, manifest & node info**: `heartbeat` carries optional `software`, `platform`, `elevated`, `features{}`, `limits{}`, `targets[]`; `metrics.cpu_percent` is 0..100 and `mem_used`/`mem_total` are bytes. `manifest_required: true` obliges an immediate full `PUT /manifest` (no jobs until sent); approval status is polled via `GET /manifest`. Manifest `mounts[]` fields follow §7 (`access` is `ro` | `rw` — `append` removed; `allowed_mime` default `["*/*"]`; `backend` default `local`; `max_file_bytes` → `OPS719`; `supports_if_match` false → `OPS718`; `supports_symlinks` false → `OPS702`), overlapping mounts resolve by longest segment-wise prefix; `targets[].operations[]`/`mounts[]` narrow a target and targets report availability via heartbeat `targets[]` (`SYS804` when offline); `manifest_operation.resources[].type` uses the standard vocabulary `path`, `process`, `screen`, `input`, `clipboard`, `device`, `model`, `network` (custom values use the 3-prefix naming rule). `std.node.ping` `time` uses the `rfc3339_utc` pattern; `std.node.info` adds optional `elevated`, `session_id`, `dpi_awareness`, `capture_backends[]`, `features{}`, `limits{}`.
 
 ## 15. Interoperability & Conformance Checklist (Independent Implementations)
 
@@ -835,6 +903,8 @@ To ensure two independent codebases reading only this specification interoperate
 - **Actor overlay fail-closed (`std.input.send`)**: When `actor.overlay: true` and the environment cannot display a visible indicator (e.g., headless session, locked desktop, or KVM path without overlay support), the Node MUST fail closed with `OPS706` or `OPS709` rather than silently injecting unindicated input.
 - **Response signature verification**: The Node MUST verify every Server response signature against a pinned `server_key` `keyid`, reject `created` outside ±60s (except on the `AUT204` response), reject replayed response `nonce` values per Server `keyid` within the replay window, and verify the `"signature";req;key="sig1"` binding to the request.
 - **Discovery trust**: Discovery security fields (`disabled[]`, `security_advisories[]`, `sig_algs[]`, `e2ee_suites[]`, `transports[]`, `experimental_features{}`) MUST be confirmed against the signed bundle in `signed_bundle` with the pinned release key; an unverifiable discovery document MUST NOT change the kill-switch state (fail closed or keep the last verified `disabled[]`).
+- **Pairing response verification & lifecycle**: verify the `POST /pair` 201 response against the `server_key` in its body before using it; pin `server_key` only after the human-confirmed confirmation code over that exact key; treat `denied` and `410 AUT206` as terminal for that `pairing_id`; on a verified `401 AUT201` stop, wipe keys and re-pair with a new `node_id`; accept and promote `next_server_key` only as received in a signed response.
+- **Manifest & capability reporting**: send `software`/`platform` in heartbeats, honor `manifest_required: true` with an immediate full `PUT /manifest`, poll `GET /manifest` for approval status, declare `features{}` (including `std.input.overlay` overlay readiness) and `limits{}`, and implement the §7 mount semantics (`ro`/`rw`, `allowed_mime`, `max_file_bytes`, `supports_if_match`, `supports_symlinks`, longest-prefix mount resolution) and target/resource scoping.
 - **Wire schema validation**: Validate endpoint payloads against `protocol.json` `wire_schemas.endpoints` (Draft 2020-12) while ignoring unknown JSON fields for forward compatibility.
 
 
