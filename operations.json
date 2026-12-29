@@ -12,7 +12,7 @@
     "allowed_characters": "lowercase a-z, 0-9, dot, underscore, hyphen",
     "no_empty_segments": true,
     "max_length": 128,
-    "x_min_segments": 3,
+    "x_min_segments": 4,
     "reserved": [
       "x.local.* — local testing only; MUST NOT be distributed publicly"
     ]
@@ -1237,8 +1237,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Execute a command (command <= 32 KiB, cwd <= 4 KiB, optional elevated, output_encoding: \"raw\" default or IANA charset / \"utf-8\").",
-      "summary_ja": "コマンドを実行する（command 32 KiB 以内、cwd 4 KiB 以内、elevated 任意、output_encoding は既定 \"raw\" または IANA 文字コード / \"utf-8\"）。",
+      "summary": "Execute a command (command <= 32 KiB, cwd <= 4 KiB, optional elevated, output_encoding: \"raw\" default or IANA charset / \"utf-8\"). Launch failures report OPS717; a process that started and exited non-zero reports OPS708.",
+      "summary_ja": "コマンドを実行する（command 32 KiB 以内、cwd 4 KiB 以内、elevated 任意、output_encoding は既定 \"raw\" または IANA 文字コード / \"utf-8\"）。起動失敗は OPS717、起動後に非ゼロ終了した場合は OPS708 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1348,8 +1348,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List a directory (max 2000 entries + truncated; optional raw_name_base64 / name_charset for non-UTF-8 names).",
-      "summary_ja": "ディレクトリ一覧を取得する（最大 2000 件＋truncated、非 UTF-8 名は raw_name_base64 / name_charset を任意で付与）。",
+      "summary": "List a directory (max 2000 entries + truncated; optional raw_name_base64 / name_charset for non-UTF-8 names). OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "ディレクトリ一覧を取得する（最大 2000 件＋truncated、非 UTF-8 名は raw_name_base64 / name_charset を任意で付与）。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1437,8 +1437,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "Return metadata for a single file/directory entry (exists, kind, size, modified_at, sha256?).",
-      "summary_ja": "単一ファイル／ディレクトリのメタデータ（exists・kind・size・modified_at・任意 sha256）を返す。",
+      "summary": "Return metadata for a single file/directory entry (exists, kind, size, modified_at, sha256?). OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "単一ファイル／ディレクトリのメタデータ（exists・kind・size・modified_at・任意 sha256）を返す。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "$ref": "#/$defs/path_ref"
       },
@@ -1484,8 +1484,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "Stream a file via /content; returns {size, sha256, charset?}.",
-      "summary_ja": "/content でファイルをストリーム転送する。{size, sha256, charset?} を返す。",
+      "summary": "Stream a file via /content; returns {size, sha256, charset?}. OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "/content でファイルをストリーム転送する。{size, sha256, charset?} を返す。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1555,8 +1555,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Stream a file via /content; optional if_match (412 DAT603 on mismatch) and charset_hint.",
-      "summary_ja": "/content でファイルを書き込む。任意の if_match（不一致は 412 DAT603）と charset_hint に対応。",
+      "summary": "Stream a file via /content; optional if_match (412 DAT603 on mismatch) and charset_hint. OS access denial reports OPS715; an I/O failure reports DAT606.",
+      "summary_ja": "/content でファイルを書き込む。任意の if_match（不一致は 412 DAT603）と charset_hint に対応。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1673,8 +1673,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Create a directory (optional parents: true). Fails with OPS714 if already exists when parents is false.",
-      "summary_ja": "ディレクトリを作成する（任意で parents: true）。parents が false で既存なら OPS714。",
+      "summary": "Create a directory (optional parents: true). Fails with OPS714 if already exists when parents is false. OS access denial reports OPS715; an I/O failure reports DAT606.",
+      "summary_ja": "ディレクトリを作成する（任意で parents: true）。parents が false で既存なら OPS714。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1713,8 +1713,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Atomically move or rename a file/directory within the Node (create_only | overwrite).",
-      "summary_ja": "Node 内でファイル／ディレクトリをアトミックに移動・リネームする（create_only | overwrite）。",
+      "summary": "Atomically move or rename a file/directory within the Node (create_only | overwrite). OS access denial reports OPS715; a missing source reports OPS716; an I/O failure reports DAT606.",
+      "summary_ja": "Node 内でファイル／ディレクトリをアトミックに移動・リネームする（create_only | overwrite）。OS のアクセス拒否は OPS715、移動元が存在しない場合は OPS716、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1760,8 +1760,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Delete a file or empty directory; refuses drive/mount/volume roots (OPS711) and non-empty directories (OPS710).",
-      "summary_ja": "ファイルまたは空ディレクトリを削除する。ドライブ/マウント/ボリュームルート（OPS711）や空でないディレクトリ（OPS710）は拒否する。",
+      "summary": "Delete a file or empty directory; refuses drive/mount/volume roots (OPS711) and non-empty directories (OPS710). OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "ファイルまたは空ディレクトリを削除する。ドライブ/マウント/ボリュームルート（OPS711）や空でないディレクトリ（OPS710）は拒否する。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "$ref": "#/$defs/path_ref"
       },
@@ -1858,8 +1858,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List top-level windows: {windows: [...]}.",
-      "summary_ja": "トップレベルウィンドウ一覧を返す: {windows: [...]}。",
+      "summary": "List top-level windows: {windows: [...]}. An unknown window_id reports OPS716; OS access denial reports OPS715.",
+      "summary_ja": "トップレベルウィンドウ一覧を返す: {windows: [...]}。不明な window_id は OPS716、OS のアクセス拒否は OPS715 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -1931,8 +1931,8 @@
       "exclusive": "std.desktop.capture",
       "idempotent": false,
       "cancellable": true,
-      "summary": "Stream via /content (or /live when live: true); capture_mode supports auto and cross-platform backends (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer); max 16384x16384 and 64M px.",
-      "summary_ja": "/content で配信（live: true 時は /live）。capture_mode は auto および各OS方式（wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer）に対応。最大 16384x16384・64M px。",
+      "summary": "Stream via /content (or /live when live: true); capture_mode supports auto and cross-platform backends (wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer); max 16384x16384 and 64M px. An unsupported format or capture_mode value reports OPS718; failure to fit max_bytes reports OPS719.",
+      "summary_ja": "/content で配信（live: true 時は /live）。capture_mode は auto および各OS方式（wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer）に対応。最大 16384x16384・64M px。未対応の format／capture_mode 値は OPS718、max_bytes に収められない場合は OPS719 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -2176,8 +2176,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List accessibility/UI elements for a window or capture: {elements: [...]} (max 500 elements).",
-      "summary_ja": "ウィンドウまたはキャプチャの UI 要素一覧を返す: {elements: [...]}（最大 500 件）。",
+      "summary": "List accessibility/UI elements for a window or capture: {elements: [...]} (max 500 elements). An unknown window_id or monitor reports OPS716; OS access denial reports OPS715.",
+      "summary_ja": "ウィンドウまたはキャプチャの UI 要素一覧を返す: {elements: [...]}（最大 500 件）。不明な window_id・モニタは OPS716、OS のアクセス拒否は OPS715 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
