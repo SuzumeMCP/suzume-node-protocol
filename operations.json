@@ -1,0 +1,1235 @@
+{
+  "schema_version": "0.1",
+  "protocol": "Suzume Node Protocol",
+  "protocol_version": "0.1",
+  "namespace_rules": {
+    "prefixes": {
+      "std": "Official stable standard (strict compatibility rules)",
+      "dev": "Official experimental / developer-only (default OFF; MUST NOT be enabled in production/stable builds)",
+      "x": "Third-party custom extension using a self-declared reverse-domain name (no central registry assignment required)"
+    },
+    "pattern": "^[a-z0-9_-]+(\\.[a-z0-9_-]+)+$",
+    "allowed_characters": "lowercase a-z, 0-9, dot, underscore, hyphen",
+    "no_empty_segments": true,
+    "max_length": 128,
+    "x_min_segments": 3,
+    "reserved": [
+      "x.local.* — local testing only; MUST NOT be distributed publicly"
+    ]
+  },
+  "status_values": [
+    "stable",
+    "dev",
+    "deprecated",
+    "blocked"
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "rect": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "path_ref": {
+      "type": "object",
+      "description": "Path contract for std.fs.*. In posix mode (default) the Server strips /nodes/<node_id>/ and passes {path_mode, mount, path}; the Node resolves it to the real path (Windows/POSIX/Android/iOS virtual roots/custom backend). In native mode the Server passes the path through unchanged and the Node handles resolution and rejection of ambiguous or relative paths with OPS701.",
+      "properties": {
+        "path_mode": {
+          "type": "string",
+          "enum": [
+            "posix",
+            "native"
+          ],
+          "default": "posix"
+        },
+        "mount": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Mount point from manifest.mounts[].mount (e.g. \"/c\", \"/media\", \"/files\"). Required when path_mode is posix."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "POSIX relative path under the mount (posix mode) or native path (native mode)."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "path_mode": {
+                "const": "native"
+              }
+            },
+            "required": [
+              "path_mode"
+            ]
+          },
+          "else": {
+            "required": [
+              "mount"
+            ]
+          }
+        }
+      ]
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}[0-9]{3}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Z0-9_]+$"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Optional safe human debugging detail; MUST NOT contain secrets."
+        },
+        "location": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "field": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "retryable"
+      ]
+    },
+    "input_action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "click"
+            },
+            "button": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "middle"
+              ],
+              "default": "left"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "move"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "scroll"
+            },
+            "delta_x": {
+              "type": "integer"
+            },
+            "delta_y": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "key"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "type_keys"
+            },
+            "keys": {
+              "type": "string",
+              "description": "ASCII printable characters plus \\n and \\t only."
+            },
+            "delay_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200,
+              "default": 15
+            }
+          },
+          "required": [
+            "kind",
+            "keys"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "type_text"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 4096,
+              "description": "Unicode text, at most 4096 UTF-8 bytes."
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "paste"
+            },
+            "text": {
+              "type": "string"
+            },
+            "data_base64": {
+              "type": "string"
+            },
+            "charset": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "Paste payload at most 256 KiB; provide text or data_base64 (with optional charset)."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "long_press"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 30000
+            }
+          },
+          "required": [
+            "kind",
+            "duration_ms"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "wait"
+            },
+            "ms": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "ms"
+          ]
+        }
+      ]
+    },
+    "action_list": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "description": "1-100 actions; the sum of wait times MUST NOT exceed 60 seconds.",
+      "items": {
+        "$ref": "#/$defs/input_action"
+      }
+    }
+  },
+  "operations": [
+    {
+      "name": "std.node.ping",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": false,
+      "summary": "Liveness probe; returns the Node's current time.",
+      "summary_ja": "疎通確認。Node の現在時刻を返す。",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "time"
+        ]
+      }
+    },
+    {
+      "name": "std.shell.exec",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "destructive",
+      "exclusive": null,
+      "idempotent": false,
+      "cancellable": true,
+      "summary": "Execute a command (command <= 32 KiB, cwd <= 4 KiB, optional elevated, output_encoding: \"raw\" default or IANA charset / \"utf-8\").",
+      "summary_ja": "コマンドを実行する（command 32 KiB 以内、cwd 4 KiB 以内、elevated 任意、output_encoding は既定 \"raw\" または IANA 文字コード / \"utf-8\"）。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32768,
+            "description": "Command line to execute (at most 32 KiB of UTF-8)."
+          },
+          "cwd": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Working directory (at most 4 KiB of UTF-8)."
+          },
+          "elevated": {
+            "type": "boolean",
+            "default": false,
+            "description": "Request elevated execution; the Node MUST NOT silently elevate when standard privilege fails (OPS707)."
+          },
+          "output_encoding": {
+            "type": "string",
+            "default": "raw",
+            "enum": [
+              "raw",
+              "utf-8",
+              "shift_jis",
+              "windows-31j",
+              "euc-jp",
+              "iso-2022-jp",
+              "iso-8859-1",
+              "utf-16le",
+              "utf-16be",
+              "ascii",
+              "unknown",
+              "binary"
+            ],
+            "description": "\"raw\" preserves bytes losslessly (default); \"utf-8\" opts into UTF-8 transcoding; any listed IANA charset requests that view. cp932/ms932 normalize to windows-31j."
+          },
+          "input_encoding": {
+            "type": "string",
+            "description": "Reserved for future stdin transcoding; MUST NOT be required."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer",
+            "description": "Process exit code. A non-zero exit code is reported with OPS708 in result.error alongside exit_code."
+          }
+        },
+        "required": [
+          "exit_code"
+        ]
+      }
+    },
+    {
+      "name": "std.fs.list",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "List a directory (max 2000 entries + truncated; optional raw_name_base64 / name_charset for non-UTF-8 names).",
+      "summary_ja": "ディレクトリ一覧を取得する（最大 2000 件＋truncated、非 UTF-8 名は raw_name_base64 / name_charset を任意で付与）。",
+      "input_schema": {
+        "$ref": "#/$defs/path_ref"
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Entry name (display view; use raw_name_base64 for lossless non-UTF-8 names)."
+                },
+                "raw_name_base64": {
+                  "type": "string",
+                  "description": "Optional: unpadded base64url of the original name bytes."
+                },
+                "name_charset": {
+                  "type": "string",
+                  "description": "Optional: IANA charset of the original name bytes (or unknown)."
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "directory",
+                    "symlink",
+                    "other"
+                  ]
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "modified_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ]
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more than 2000 entries exist."
+          }
+        },
+        "required": [
+          "entries",
+          "truncated"
+        ]
+      }
+    },
+    {
+      "name": "std.fs.read",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "Stream a file via /content; returns {size, sha256, charset?}.",
+      "summary_ja": "/content でファイルをストリーム転送する。{size, sha256, charset?} を返す。",
+      "input_schema": {
+        "$ref": "#/$defs/path_ref"
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "charset": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "size",
+          "sha256"
+        ]
+      }
+    },
+    {
+      "name": "std.fs.write",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "write",
+      "exclusive": null,
+      "idempotent": false,
+      "cancellable": true,
+      "summary": "Stream a file via /content; optional if_match (412 DAT603 on mismatch) and charset_hint.",
+      "summary_ja": "/content でファイルを書き込む。任意の if_match（不一致は 412 DAT603）と charset_hint に対応。",
+      "input_schema": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/path_ref"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "if_match": {
+                "$ref": "#/$defs/sha256",
+                "description": "Require the existing file's SHA-256 to equal this value; otherwise 412 DAT603."
+              },
+              "charset_hint": {
+                "type": "string",
+                "description": "Optional IANA charset hint for text content."
+              }
+            }
+          }
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          }
+        },
+        "required": [
+          "size",
+          "sha256"
+        ]
+      }
+    },
+    {
+      "name": "std.fs.delete",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "destructive",
+      "exclusive": null,
+      "idempotent": false,
+      "cancellable": false,
+      "summary": "Delete a file or empty directory; refuses drive roots and non-empty directories.",
+      "summary_ja": "ファイルまたは空ディレクトリを削除する。ドライブ直下・ルートや空でないディレクトリは拒否する。",
+      "input_schema": {
+        "$ref": "#/$defs/path_ref"
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      }
+    },
+    {
+      "name": "std.desktop.windows",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "List top-level windows: {windows: [...]}.",
+      "summary_ja": "トップレベルウィンドウ一覧を返す: {windows: [...]}。",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "app": {
+                  "type": "string"
+                },
+                "rect": {
+                  "$ref": "#/$defs/rect"
+                },
+                "visible": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            }
+          }
+        },
+        "required": [
+          "windows"
+        ]
+      }
+    },
+    {
+      "name": "std.desktop.screenshot",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": "std.desktop.session",
+      "idempotent": false,
+      "cancellable": true,
+      "summary": "Capture a screenshot streamed via /content (or /live when live: true); capture_mode: auto | wgc | gdi.",
+      "summary_ja": "スクリーンショットを撮って /content でストリーム返却する（live: true のときは /live）。capture_mode: auto | wgc | gdi。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "live": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, stream frames to POST /node/v0/jobs/{id}/live."
+          },
+          "capture_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "wgc",
+              "gdi"
+            ],
+            "default": "auto"
+          },
+          "window_id": {
+            "type": "string",
+            "description": "Optional window to capture instead of the full desktop."
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "description": "Identifier proving the current capture geometry for subsequent std.input.send / std.input.send_screen calls."
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "mime_type": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ]
+          }
+        },
+        "required": [
+          "capture_id",
+          "width",
+          "height",
+          "size",
+          "sha256",
+          "mime_type"
+        ]
+      }
+    },
+    {
+      "name": "std.desktop.elements",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "List accessibility/UI elements for a window or capture: {elements: [...]} (max 500 elements).",
+      "summary_ja": "ウィンドウまたはキャプチャの UI 要素一覧を返す: {elements: [...]}（最大 500 件）。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "string"
+          },
+          "capture_id": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "elements": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "rect": {
+                  "$ref": "#/$defs/rect"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "elements"
+        ]
+      }
+    },
+    {
+      "name": "std.desktop.window",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "write",
+      "exclusive": "std.desktop.session",
+      "idempotent": false,
+      "cancellable": true,
+      "summary": "Window control: focus | minimize | maximize | restore | close | move | resize.",
+      "summary_ja": "ウィンドウ操作: focus | minimize | maximize | restore | close | move | resize。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "focus",
+              "minimize",
+              "maximize",
+              "restore",
+              "close",
+              "move",
+              "resize"
+            ]
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "window_id",
+          "action"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_id"
+        ]
+      }
+    },
+    {
+      "name": "std.input.send",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "destructive",
+      "exclusive": "std.desktop.session",
+      "idempotent": false,
+      "cancellable": true,
+      "summary": "Window-scoped input; capture_id or element_id MUST; actions 1-100, wait sum <= 60s, long_press 50-30000 ms, type_text <= 4096 UTF-8 bytes, paste <= 256 KiB.",
+      "summary_ja": "ウィンドウ対象の入力。capture_id または element_id が必須。actions 1〜100 件、待機合計 60 秒以内、long_press 50〜30000 ms、type_text 4096 UTF-8 バイト以内、paste 256 KiB 以内。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "string"
+          },
+          "capture_id": {
+            "type": "string"
+          },
+          "element_id": {
+            "type": "string"
+          },
+          "actions": {
+            "$ref": "#/$defs/action_list"
+          }
+        },
+        "required": [
+          "actions"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "capture_id"
+            ]
+          },
+          {
+            "required": [
+              "element_id"
+            ]
+          }
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "actions_performed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "actions_performed"
+        ]
+      }
+    },
+    {
+      "name": "std.input.send_screen",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "destructive",
+      "exclusive": "std.desktop.session",
+      "idempotent": false,
+      "cancellable": true,
+      "summary": "Screen-scoped input with separate permission/approval for screen | screen:all | monitor:n; capture_id and monitor Rect bounds check MUST; empty window_id defaulting to \"screen\" is forbidden.",
+      "summary_ja": "画面対象の入力。screen | screen:all | monitor:n ごとに別権限・別承認が必須。capture_id とモニタ矩形の範囲チェックが必須。空の window_id を \"screen\" にフォールバックすることは禁止。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string",
+            "pattern": "^(screen|screen:all|monitor:[0-9]+)$",
+            "description": "\"screen\", \"screen:all\", or \"monitor:<n>\" (n >= 0)."
+          },
+          "capture_id": {
+            "type": "string"
+          },
+          "actions": {
+            "$ref": "#/$defs/action_list"
+          }
+        },
+        "required": [
+          "screen",
+          "capture_id",
+          "actions"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "actions_performed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "actions_performed"
+        ]
+      }
+    },
+    {
+      "name": "std.clipboard.get",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": "std.desktop.session",
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "Read clipboard text (max 256 KiB); {text} plus optional data_base64 / charset.",
+      "summary_ja": "クリップボードのテキストを取得する（最大 256 KiB）。{text} に任意で data_base64 / charset を付ける。",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "data_base64": {
+            "type": "string"
+          },
+          "charset": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "std.clipboard.set",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "write",
+      "exclusive": "std.desktop.session",
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "Write clipboard text (max 256 KiB); {text} plus optional data_base64 / charset.",
+      "summary_ja": "クリップボードへテキストを書き込む（最大 256 KiB）。{text} に任意で data_base64 / charset を付ける。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "data_base64": {
+            "type": "string"
+          },
+          "charset": {
+            "type": "string"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "text"
+            ]
+          },
+          {
+            "required": [
+              "data_base64"
+            ]
+          }
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "std.kvm.power",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "destructive",
+      "exclusive": "std.kvm.power",
+      "idempotent": false,
+      "cancellable": false,
+      "summary": "Optional hardware power control (on | off | reset | status) for KVM/BMC/MCU.",
+      "summary_ja": "KVM/BMC/MCU などのハードウェア電源操作（任意）: on | off | reset | status。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off",
+              "reset",
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ]
+      }
+    },
+    {
+      "name": "std.model.list",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "read",
+      "exclusive": null,
+      "idempotent": true,
+      "cancellable": true,
+      "summary": "Returns Node-local available models and capabilities: {models: [...]}.",
+      "summary_ja": "Node ローカルで利用可能なモデルと機能一覧を返す: {models: [...]}。",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "capabilities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "models"
+        ]
+      }
+    },
+    {
+      "name": "std.model.generate",
+      "status": "stable",
+      "since": "0.1",
+      "deprecated_since": null,
+      "removed_in": null,
+      "risk": "write",
+      "exclusive": null,
+      "idempotent": false,
+      "cancellable": true,
+      "summary": "Generic inference/completion (model, messages or prompt, params?, stream?); streams via events; all quota, billing and concurrency are enforced by the Node (SYS802 on exhaustion; open result.usage object).",
+      "summary_ja": "汎用推論・生成（model、messages または prompt、任意で params / stream）。イベントでストリーム出力し、クォータ・課金・同時実行はすべて Node が管理（上限超過は SYS802、消費量は任意の result.usage）。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "role",
+                "content"
+              ]
+            }
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
+          },
+          "stream": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "messages"
+            ]
+          },
+          {
+            "required": [
+              "prompt"
+            ]
+          }
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "finish_reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

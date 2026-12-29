@@ -1,0 +1,457 @@
+{
+  "schema_version": "0.1",
+  "protocol": "Suzume Node Protocol",
+  "protocol_version": "0.1",
+  "code_format": "^[A-Z]{3}[0-9]{3}$",
+  "scope_values": [
+    "http",
+    "result",
+    "both"
+  ],
+  "categories": {
+    "TRN": {
+      "name": "Transport & Framing",
+      "name_ja": "通信・フレーミング"
+    },
+    "AUT": {
+      "name": "Authentication, Pairing & Signatures",
+      "name_ja": "認証・ペアリング・署名"
+    },
+    "CRP": {
+      "name": "End-to-End Encryption (HPKE)",
+      "name_ja": "エンドツーエンド暗号化（HPKE）"
+    },
+    "ENC": {
+      "name": "Character Encoding & Charset",
+      "name_ja": "文字コード・エンコーディング"
+    },
+    "JOB": {
+      "name": "Jobs, Manifest & Exclusive Locks",
+      "name_ja": "ジョブ・manifest・排他ロック"
+    },
+    "DAT": {
+      "name": "Content, Live Media & Storage",
+      "name_ja": "バイナリ転送・ライブ・ストレージ"
+    },
+    "OPS": {
+      "name": "Operations (fs, shell, desktop, input, model)",
+      "name_ja": "標準操作（fs / shell / desktop / input / model）"
+    },
+    "SYS": {
+      "name": "System, Rate Limits & Quota",
+      "name_ja": "システム・レート制限・クォータ"
+    }
+  },
+  "errors": [
+    {
+      "code": "TRN101",
+      "name": "INVALID_REQUEST",
+      "http_status": 400,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when JSON cannot be parsed, a required protocol field is missing, or a header violates syntax. Unknown JSON fields MUST be ignored rather than triggering this error.",
+      "description_ja": "JSONの構文エラー、必須フィールド欠落、ヘッダー構文違反時に返されます。未知のJSONフィールドは無視必須（MUST）であり、このエラーにしてはいけません。"
+    },
+    {
+      "code": "TRN102",
+      "name": "REQUEST_TIMEOUT",
+      "http_status": 408,
+      "scope": "http",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Returned when a slow or stalled upload fails to complete within the server's per-request timeout.",
+      "description_ja": "アップロードやチャンク送信がServer側の受信タイムアウト内に完了しなかった場合に返されます。"
+    },
+    {
+      "code": "TRN103",
+      "name": "PAYLOAD_TOO_LARGE",
+      "http_status": 413,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Applies to pre-signature pairing bodies (4 KiB), JSON bodies (json_max_bytes, default 1 MiB), plaintext chunks (chunk_max_bytes, default 8 MiB), live frames (frame_max_bytes, default 8 MiB), or oversized job results.",
+      "description_ja": "署名前ペアリング本文（4 KiB）、JSON本文（既定1 MiB）、平文チャンク（既定8 MiB）、ライブフレーム（既定8 MiB）、または過大なジョブ結果の上限超過時に返されます。"
+    },
+    {
+      "code": "TRN104",
+      "name": "UNSUPPORTED_MEDIA_TYPE",
+      "http_status": 415,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when an endpoint receives an unexpected media type (e.g., non-image type on /live, or missing application/suzume-node-e2ee when E2EE is active).",
+      "description_ja": "エンドポイントが想定外のメディア型を受信した場合（例：/live に画像以外、E2EE中に暗号化形式以外など）に返されます。"
+    },
+    {
+      "code": "TRN105",
+      "name": "UNSUPPORTED_VERSION",
+      "http_status": 426,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "The Node-Protocol version or URL path is not supported. The error object includes supported_versions[] listing the versions the Server accepts (e.g. [\"0.1\"]). The Node negotiates via GET /.well-known/suzume-node and selects the highest mutually supported version.",
+      "description_ja": "Node-Protocol のバージョンまたは URL パスが対応していません。エラーオブジェクトに Server が受け付ける supported_versions[]（例: [\"0.1\"]）を含めます。Node は GET /.well-known/suzume-node で交渉し、相互対応する最も高いバージョンを選択してください。"
+    },
+    {
+      "code": "TRN106",
+      "name": "NOT_FOUND",
+      "http_status": 404,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned for unknown pairing_id, job_id, request_id, target_id, or endpoint path.",
+      "description_ja": "存在しない pairing_id / job_id / request_id / target_id / パスを指定した場合に返されます。"
+    },
+    {
+      "code": "TRN107",
+      "name": "CONFLICT",
+      "http_status": 409,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned on mismatched duplicate submissions (e.g., different result payload for same job_id, duplicate node_key bound to another node_id, or conflicting request_key payload).",
+      "description_ja": "同一job_idへの別内容result再送、他node_idに登録済みの鍵の指定、同一request_keyへの別内容送信など状態競合時に返されます。"
+    },
+    {
+      "code": "AUT201",
+      "name": "UNAUTHORIZED",
+      "http_status": 401,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when a required signature is missing, keyid is not bound to an approved node_id, or the node has been revoked.",
+      "description_ja": "必須署名がない、keyidが承認済みnode_idと一致しない、またはNodeが失効している場合に返されます。"
+    },
+    {
+      "code": "AUT202",
+      "name": "SIGNATURE_INVALID",
+      "http_status": 401,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when RFC 9421 ecdsa-p256-sha256 (raw 64-byte r||s) verification fails, @authority does not match configured base_url, or Content-Digest does not match wire octets.",
+      "description_ja": "RFC 9421 ecdsa-p256-sha256（raw 64バイト r||s）検証失敗、@authority不一致、Content-Digest不一致時に返されます。"
+    },
+    {
+      "code": "AUT203",
+      "name": "SIGNATURE_REPLAY",
+      "http_status": 401,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Each request nonce must be unique per keyid within the replay window (minimum 180 seconds).",
+      "description_ja": "各リクエストの nonce はリプレイ防止ウィンドウ（最低180秒）内で keyid ごとに一意でなければなりません。"
+    },
+    {
+      "code": "AUT204",
+      "name": "CLOCK_SKEW",
+      "http_status": 401,
+      "scope": "http",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Error object includes server_time (RFC 3339 UTC). The Node computes an in-memory clock offset without altering the OS clock and may retry once.",
+      "description_ja": "エラーオブジェクトに server_time（RFC 3339 UTC）を含めます。NodeはOS時計を変更せずメモリ内オフセット補正を行い、1回再試行できます。"
+    },
+    {
+      "code": "AUT205",
+      "name": "FORBIDDEN",
+      "http_status": 403,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Also returned when pairing is closed, an unapproved operation is invoked, or an operation is disabled by the disabled[] security kill-switch (default-deny).",
+      "description_ja": "ペアリング受付停止中（pairing: closed）、未承認操作の実行時、または disabled[] セキュリティキルスイッチで無効化された操作（既定拒否）の実行時に返されます。"
+    },
+    {
+      "code": "AUT206",
+      "name": "PAIRING_EXPIRED",
+      "http_status": 410,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when reveal or status polling targets an expired pairing_id, a commitment-mismatch-discarded pairing_id, or a pairing_id discarded after 3 mismatched confirmation-code attempts.",
+      "description_ja": "期限切れ、node_commit 不一致で破棄された pairing_id、または確認コードの不一致が3回に達して破棄された pairing_id にアクセスした際に返されます。"
+    },
+    {
+      "code": "AUT207",
+      "name": "NODE_STOPPED",
+      "http_status": 403,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "No new jobs may start while either Node-side or Server-side stopped is true.",
+      "description_ja": "Node側またはServer側のどちらかが停止中の場合、新しいジョブを開始できません。"
+    },
+    {
+      "code": "CRP301",
+      "name": "E2EE_REQUIRED",
+      "http_status": 403,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned on production endpoints when policy requires E2EE and the request was sent in plaintext, or when the selected E2EE suite is disabled by disabled[]. The Node should re-run PUT /node/v0/e2ee.",
+      "description_ja": "本番エンドポイントに平文でアクセスした場合、または選択した E2EE スイートが disabled[] で無効化されている場合に返されます。Node は PUT /node/v0/e2ee を再実行して状態を確認してください。"
+    },
+    {
+      "code": "CRP302",
+      "name": "E2EE_UNSUPPORTED",
+      "http_status": 501,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when one side enforces policy=require against a peer with supported=false.",
+      "description_ja": "片側が policy=require で相手が supported=false の場合に返されます。"
+    },
+    {
+      "code": "CRP303",
+      "name": "E2EE_DECRYPT_FAILED",
+      "http_status": 400,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when the encrypted body is shorter than 81 bytes (65-byte enc + 16-byte GCM tag), AAD mismatches, or ciphertext is corrupted.",
+      "description_ja": "暗号文が81バイト未満（enc 65B + GCMタグ 16B）、AAD不一致、または本文破損時に返されます。"
+    },
+    {
+      "code": "CRP304",
+      "name": "E2EE_KEY_MISMATCH",
+      "http_status": 409,
+      "scope": "http",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Triggered during key rotation when a peer uses a stale kid outside the grace period. Re-run PUT /node/v0/e2ee and retry.",
+      "description_ja": "鍵交換中に古い kid で暗号化され、猶予期間外だった場合に返されます。PUT /node/v0/e2ee をやり直して再試行してください。"
+    },
+    {
+      "code": "ENC401",
+      "name": "UNSUPPORTED_CHARSET",
+      "http_status": 415,
+      "scope": "both",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Raw passthrough modes never fail with this error; it is returned only when explicit transcoding is requested for an unknown or unsupported charset.",
+      "description_ja": "生バイト透過モードでは発生しません。明示的なUTF-8変換などにおいて未対応charsetが指定された場合にのみ返されます。"
+    },
+    {
+      "code": "ENC402",
+      "name": "INVALID_ENCODING",
+      "http_status": 422,
+      "scope": "both",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned only when strict transcoding is explicitly requested. For lossless transport, use encoding=base64 with raw bytes and charset=unknown or the declared IANA name.",
+      "description_ja": "厳密な文字コード変換が明示要求された場合のみ返されます。無損失転送では encoding=base64 で生バイトを保持してください。"
+    },
+    {
+      "code": "JOB501",
+      "name": "SEQUENCE_GAP",
+      "http_status": 409,
+      "scope": "http",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Error object includes last_seq. The Node must resend missing events starting from last_seq + 1.",
+      "description_ja": "エラーオブジェクトに last_seq を含めます。Nodeは last_seq + 1 から再送してください。"
+    },
+    {
+      "code": "JOB502",
+      "name": "MANIFEST_HASH_MISMATCH",
+      "http_status": 409,
+      "scope": "both",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Node MUST refuse to execute jobs whose operation_hash differs from its declared manifest.",
+      "description_ja": "Nodeは手元manifestの定義ハッシュと一致しないジョブを実行してはいけません。"
+    },
+    {
+      "code": "JOB503",
+      "name": "RESOURCE_BUSY",
+      "http_status": 409,
+      "scope": "both",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Applies to operations declaring an exclusive lock group (a 3-prefix name such as std.desktop.session or std.kvm.power) that is currently held by another session.",
+      "description_ja": "std.desktop.session や std.kvm.power など、3プレフィックス規則の排他ロックグループを持つ操作が他セッションに占有されている場合に返されます。"
+    },
+    {
+      "code": "DAT601",
+      "name": "DIGEST_MISMATCH",
+      "http_status": 422,
+      "scope": "http",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Discard the unverified file and restart the transfer from byte offset 0.",
+      "description_ja": "未検証ファイルを破棄し、オフセット0から再転送してください。"
+    },
+    {
+      "code": "DAT602",
+      "name": "RANGE_NOT_SATISFIABLE",
+      "http_status": 416,
+      "scope": "http",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Response includes Node-Offset (plaintext bytes received) so the Node can resume from the Server's actual received plaintext offset. Node-Range on /content always expresses plaintext byte offsets.",
+      "description_ja": "応答ヘッダーに Node-Offset（受信済み平文バイト数）を含めます。Node はその平文オフセットから再開してください。/content の Node-Range は常に平文バイト位置を表します。"
+    },
+    {
+      "code": "DAT603",
+      "name": "PRECONDITION_FAILED",
+      "http_status": 412,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when std.fs.write specifies if_match and the existing file's SHA-256 differs.",
+      "description_ja": "std.fs.write の if_match と既存ファイルのSHA-256が不一致の場合に返されます。"
+    },
+    {
+      "code": "DAT604",
+      "name": "LIVE_GONE",
+      "http_status": 410,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Node MUST stop sending frames to POST /node/v0/jobs/{id}/live upon receiving 410.",
+      "description_ja": "410 を受け取ったら、Node は POST /node/v0/jobs/{id}/live への送信を停止しなければなりません。"
+    },
+    {
+      "code": "DAT605",
+      "name": "INSUFFICIENT_STORAGE",
+      "http_status": 507,
+      "scope": "http",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when CAS deduplicated size plus pending upload reservations exceeds storage_max_bytes. Latest file versions are never auto-deleted.",
+      "description_ja": "重複排除後のCAS容量と予約分が storage_max_bytes を超過した場合に返されます。最新版は自動削除されません。"
+    },
+    {
+      "code": "OPS701",
+      "name": "PATH_MISMATCH",
+      "http_status": 400,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Used to reject symlink/junction escapes; in path_mode=native it is also returned when a Node rejects an ambiguous or relative native path.",
+      "description_ja": "シンボリックリンク・ジャンクション脱出の拒否に使用します。path_mode=native では、Node が曖昧または相対のネイティブパスを拒否した場合にも返されます。"
+    },
+    {
+      "code": "OPS702",
+      "name": "SYMLINK_FORBIDDEN",
+      "http_status": 403,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned in result.error when symlink traversal is disallowed.",
+      "description_ja": "シンボリックリンク経由の操作が禁止されている場合に result.error で返されます。"
+    },
+    {
+      "code": "OPS703",
+      "name": "STALE_CAPTURE",
+      "http_status": 409,
+      "scope": "result",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Capture a new screenshot before retrying input.",
+      "description_ja": "入力をやり直す前に最新のスクリーンショットを取得してください。"
+    },
+    {
+      "code": "OPS704",
+      "name": "TARGET_OBSCURED",
+      "http_status": 409,
+      "scope": "result",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Returned by desktop input operations when occlusion checks detect an overlapping window.",
+      "description_ja": "重なり検査によって対象座標が他ウィンドウに隠れていることが検出された場合に返されます。"
+    },
+    {
+      "code": "OPS705",
+      "name": "OUT_OF_BOUNDS",
+      "http_status": 400,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Applies to both window-targeted std.input.send and screen-targeted std.input.send_screen.",
+      "description_ja": "ウィンドウ指定の std.input.send および画面指定の std.input.send_screen の両方に適用されます。"
+    },
+    {
+      "code": "OPS706",
+      "name": "SECURE_DESKTOP",
+      "http_status": 403,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Node cannot capture or inject input while the OS displays a protected desktop.",
+      "description_ja": "OSの保護されたデスクトップ表示中はキャプチャや入力を行えません。"
+    },
+    {
+      "code": "OPS707",
+      "name": "ELEVATION_FAILED",
+      "http_status": 403,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Nodes MUST NOT silently elevate when standard-privilege execution fails.",
+      "description_ja": "通常権限で失敗した際に、Nodeは勝手に管理者昇格してはいけません。"
+    },
+    {
+      "code": "OPS708",
+      "name": "COMMAND_FAILED",
+      "http_status": 200,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Reported in job result.error alongside output.exit_code.",
+      "description_ja": "ジョブの result.error に output.exit_code と併せて記録されます。"
+    },
+    {
+      "code": "OPS709",
+      "name": "UNSUPPORTED_OPERATION",
+      "http_status": 501,
+      "scope": "both",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Returned when an operation is absent from the node manifest, platform-unsupported, or disabled by disabled[].",
+      "description_ja": "manifest に含まれない操作、OS・ハードウェア非対応の操作、または disabled[] で無効化された操作時に返されます。"
+    },
+    {
+      "code": "SYS801",
+      "name": "RATE_LIMITED",
+      "http_status": 429,
+      "scope": "http",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Wait at least Retry-After seconds before retrying. Retry-After is covered by the response signature when present.",
+      "description_ja": "Retry-After 秒以上待ってから再試行してください。存在する場合は応答署名で保護されます。"
+    },
+    {
+      "code": "SYS802",
+      "name": "QUOTA_EXCEEDED",
+      "http_status": 429,
+      "scope": "result",
+      "retryable": false,
+      "deprecated": false,
+      "description_en": "Generic error for Node-local quotas (e.g., AI inference billing, API credits, hardware duty cycle). Reported in result.error when the Node's quota or budget is exhausted.",
+      "description_ja": "AI推論の課金・APIクレジット・ハードウェア制限など、Node固有クォータ超過時の汎用エラーです。Node 側のクォータ・予算を使い切った場合に result.error で報告されます。"
+    },
+    {
+      "code": "SYS803",
+      "name": "INTERNAL_ERROR",
+      "http_status": 500,
+      "scope": "both",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Retry with exponential backoff up to 60 seconds with jitter.",
+      "description_ja": "ジッター付きの指数バックオフ（最大60秒）で再試行してください。"
+    },
+    {
+      "code": "SYS804",
+      "name": "UNAVAILABLE",
+      "http_status": 503,
+      "scope": "both",
+      "retryable": true,
+      "deprecated": false,
+      "description_en": "Returned when the server or a bridged sub-device (target) is offline or restarting.",
+      "description_ja": "Server、またはブリッジ配下の子機器（target）がオフライン・再起動中の場合に返されます。"
+    }
+  ]
+}
