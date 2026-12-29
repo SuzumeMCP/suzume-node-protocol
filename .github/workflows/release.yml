@@ -98,14 +98,30 @@ jobs:
           PY
 
       - name: Build release bundle
+        id: bundle
         run: |
           set -euo pipefail
+          # The public key lives in the repository and is NOT attached as a Release asset.
+          if [ ! -f keys/Suzume-Node-Protocol.pub.pem ]; then
+            echo "::error::keys/Suzume-Node-Protocol.pub.pem is missing"
+            exit 1
+          fi
+          openssl pkey -pubin -in keys/Suzume-Node-Protocol.pub.pem -noout
+          pubkey_sha256="$(sha256sum keys/Suzume-Node-Protocol.pub.pem | awk '{print $1}')"
+          echo "Public key SHA-256: ${pubkey_sha256}"
+
           rm -rf dist
           mkdir -p dist
           for file in SPEC.md SPEC.ja.md protocol.json operations.json errors.json LICENSE NOTICE; do
             cp "$file" "dist/$file"
           done
-          (cd dist && sha256sum SPEC.md SPEC.ja.md protocol.json operations.json errors.json LICENSE NOTICE > SHA256SUMS.txt)
+          printf '%s  keys/Suzume-Node-Protocol.pub.pem\n' "$pubkey_sha256" > dist/PUBLIC_KEY_SHA256.txt
+          (cd dist && sha256sum SPEC.md SPEC.ja.md protocol.json operations.json errors.json LICENSE NOTICE PUBLIC_KEY_SHA256.txt > SHA256SUMS.txt)
+          if [ -e dist/Suzume-Node-Protocol.pub.pem ]; then
+            echo "::error::The public key must not be copied into dist/"
+            exit 1
+          fi
+          echo "pubkey_sha256=${pubkey_sha256}" >> "$GITHUB_OUTPUT"
           echo "Bundle contents:"
           ls -l dist
 
@@ -130,9 +146,33 @@ jobs:
           printf '%s\n' "$RELEASE_ED25519_PRIVATE_KEY" | tr -d '\r' > "$keyfile"
           openssl pkey -in "$keyfile" -pubout -out "$pubfile" >/dev/null
 
-          for file in dist/SHA256SUMS.txt dist/protocol.json dist/operations.json dist/errors.json; do
+          # Signatures must be verifiable with the public key published in the repository.
+          if [ -f keys/Suzume-Node-Protocol.pub.pem ]; then
+            derived="$(openssl pkey -pubin -in "$pubfile" -outform DER | sha256sum | awk '{print $1}')"
+            published="$(openssl pkey -pubin -in keys/Suzume-Node-Protocol.pub.pem -outform DER | sha256sum | awk '{print $1}')"
+            if [ "$derived" != "$published" ]; then
+              echo "::error title=Public key mismatch::RELEASE_ED25519_PRIVATE_KEY does not match keys/Suzume-Node-Protocol.pub.pem; refusing to publish signatures that cannot be verified with the published key."
+              exit 1
+            fi
+          fi
+
+          for required in SPEC.md SPEC.ja.md protocol.json operations.json errors.json LICENSE NOTICE PUBLIC_KEY_SHA256.txt SHA256SUMS.txt; do
+            if [ ! -f "dist/$required" ]; then
+              echo "::error::Expected release asset dist/$required is missing"
+              exit 1
+            fi
+          done
+
+          shopt -s nullglob
+          for file in dist/*; do
+            case "$file" in
+              *.sig) continue ;;
+            esac
             openssl pkeyutl -sign -inkey "$keyfile" -rawin -in "$file" -out "$file.sig"
             openssl pkeyutl -verify -pubin -inkey "$pubfile" -rawin -in "$file" -sigfile "$file.sig" >/dev/null
+            if [ -f keys/Suzume-Node-Protocol.pub.pem ]; then
+              openssl pkeyutl -verify -pubin -inkey keys/Suzume-Node-Protocol.pub.pem -rawin -in "$file" -sigfile "$file.sig" >/dev/null
+            fi
             echo "Signed and verified: $file.sig"
           done
           echo "signed=true" >> "$GITHUB_OUTPUT"
@@ -147,6 +187,7 @@ jobs:
           RELEASE_STATUS: ${{ steps.version.outputs.release_status }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
           SIGNED: ${{ steps.sign.outputs.signed }}
+          PUBKEY_SHA256: ${{ steps.bundle.outputs.pubkey_sha256 }}
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/release-notes-header.md"
@@ -155,31 +196,70 @@ jobs:
           from pathlib import Path
 
           tag = os.environ["TAG"]
+          repo = os.environ["GH_REPO"]
           wire = os.environ["WIRE"]
           base_path = os.environ["BASE_PATH"]
           release_status = os.environ["RELEASE_STATUS"]
+          pubkey_sha256 = os.environ["PUBKEY_SHA256"]
           prerelease = os.environ["PRERELEASE"] == "true"
           signed = os.environ["SIGNED"] == "true"
+
+          key_asset = "Suzume-Node-Protocol.pub.pem"
+          key_path = "keys/Suzume-Node-Protocol.pub.pem"
+          key_url = f"https://github.com/{repo}/blob/{tag}/{key_path}"
+          key_main_url = f"https://github.com/{repo}/blob/main/{key_path}"
+          assets = [
+              "SPEC.md",
+              "SPEC.ja.md",
+              "protocol.json",
+              "operations.json",
+              "errors.json",
+              "LICENSE",
+              "NOTICE",
+              "PUBLIC_KEY_SHA256.txt",
+              "SHA256SUMS.txt",
+          ]
+          asset_list = " ".join(name for name in assets if (Path("dist") / name).is_file())
 
           release_type = "Pre-release" if prerelease else "Stable"
           if signed:
               signature_status = (
-                  "Ed25519 signatures attached (`.sig` for `SHA256SUMS.txt`, "
-                  "`protocol.json`, `operations.json`, `errors.json`)"
+                  "Ed25519 detached signatures attached for **every bundled asset** "
+                  "(`SPEC.md.sig`, `SPEC.ja.md.sig`, `protocol.json.sig`, `operations.json.sig`, "
+                  "`errors.json.sig`, `LICENSE.sig`, `NOTICE.sig`, `PUBLIC_KEY_SHA256.txt.sig`, "
+                  "`SHA256SUMS.txt.sig`)"
               )
-              verification = """```bash
-          sha256sum -c SHA256SUMS.txt
-          # Verify each detached signature with the published Ed25519 public key:
-          # openssl pkeyutl -verify -pubin -inkey release-ed25519.pub.pem -rawin -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
-          ```"""
+              sig_asset_line = (
+                  "- `*.sig` — detached Ed25519 signature for every bundled asset listed above "
+                  "(`SPEC.md.sig`, `SPEC.ja.md.sig`, `protocol.json.sig`, `operations.json.sig`, "
+                  "`errors.json.sig`, `LICENSE.sig`, `NOTICE.sig`, `PUBLIC_KEY_SHA256.txt.sig`, "
+                  "`SHA256SUMS.txt.sig`)"
+              )
           else:
               signature_status = (
                   "Unsigned — `RELEASE_ED25519_PRIVATE_KEY` is not configured; "
                   "`SHA256SUMS.txt` is provided for integrity only"
               )
-              verification = """```bash
-          sha256sum -c SHA256SUMS.txt
-          ```"""
+              sig_asset_line = (
+                  "- `*.sig` — detached Ed25519 signatures for every bundled asset when signing "
+                  "is configured (not attached to this release)"
+              )
+
+          verification_code = (
+              f"# Save the public key from the repository link above as {key_asset}, then check its SHA-256:\n"
+              f'echo "{pubkey_sha256}  {key_asset}" | sha256sum -c -\n'
+              "\n"
+              "# Check the bundled file checksums (the 7 files + PUBLIC_KEY_SHA256.txt):\n"
+              "sha256sum -c SHA256SUMS.txt\n"
+          )
+          if signed:
+              verification_code += (
+                  "\n"
+                  "# Verify the detached Ed25519 signature of every bundled asset with the published public key:\n"
+                  f"for f in {asset_list}; do\n"
+                  f'  openssl pkeyutl -verify -pubin -inkey {key_asset} -rawin -in "$f" -sigfile "$f.sig" || exit 1\n'
+                  "done\n"
+              )
 
           body = f"""## Suzume Node Protocol {tag}
 
@@ -188,16 +268,27 @@ jobs:
           - **protocol.json release_status:** `{release_status}`
           - **Signatures:** {signature_status}
 
+          ### Public key
+
+          - **Public key ({tag}):** {key_url}
+          - **Public key (`main` fallback):** {key_main_url}
+          - **Public key SHA-256:** `{pubkey_sha256}`
+
+          The public key file itself is **not** attached to this Release. Download `{key_asset}` from the repository link above and confirm its SHA-256 matches `{pubkey_sha256}` before verifying signatures. The same hash is recorded in `PUBLIC_KEY_SHA256.txt`.
+
           ### Assets
 
           - `SPEC.md`, `SPEC.ja.md` — specification
           - `protocol.json`, `operations.json`, `errors.json` — machine-readable bundle
-          - `SHA256SUMS.txt` — checksums for all bundled files
-          - `*.sig` — detached Ed25519 signatures when configured
+          - `LICENSE`, `NOTICE` — license and attribution
+          - `PUBLIC_KEY_SHA256.txt` — SHA-256 of `keys/Suzume-Node-Protocol.pub.pem` (the public key itself is not attached)
+          - `SHA256SUMS.txt` — checksums for all bundled files above (the 7 files + `PUBLIC_KEY_SHA256.txt`)
+          {sig_asset_line}
 
           ### Verification
 
-          {verification}
+          ```bash
+          {verification_code}```
           """
           Path(os.environ["NOTES_FILE"]).write_text(body, encoding="utf-8")
           PY
