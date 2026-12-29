@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1",
   "protocol": "Suzume Node Protocol",
-  "protocol_version": "0.1",
+  "protocol_version": "0.2",
   "namespace_rules": {
     "prefixes": {
       "std": "Official stable standard (strict compatibility rules)",
@@ -1058,12 +1058,12 @@
         },
         "delta": {
           "type": "string",
-          "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data or message on the same event). The concatenation of all delta values in seq order is the generated text reported in result.output."
+          "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data or message on the same event; an empty string is allowed, e.g. on a final cancelled event). The concatenation of all delta values in seq order is the generated text reported in result.output.text for std.model.generate (empty string when no delta was emitted)."
         },
         "finish_reason": {
           "type": "string",
           "minLength": 1,
-          "description": "type=\"model_delta\" only: non-empty reason (e.g. stop, length, content_filter, tool_calls) sent on the final model_delta event of a generation. Absent on intermediate deltas; no further model_delta follows an event carrying finish_reason."
+          "description": "type=\"model_delta\" only: non-empty reason (e.g. stop, length, content_filter, tool_calls, cancelled, error) sent on the final model_delta event of a generation. Absent on intermediate deltas; no further model_delta follows an event carrying finish_reason. For std.model.generate the final job result repeats it as result.output.finish_reason (cancelled on mid-stream cancellation, error on failure)."
         },
         "current": {
           "type": "number",
@@ -3552,8 +3552,8 @@
       "exclusive": "std.kvm.power",
       "idempotent": false,
       "cancellable": false,
-      "summary": "Optional hardware power control (on | off | reset | status) for KVM/BMC/MCU.",
-      "summary_ja": "KVM/BMC/MCU などのハードウェア電源操作（任意）: on | off | reset | status。",
+      "summary": "Optional hardware power control (on | off | reset | cycle | status) for KVM/BMC/MCU; boot_device valid only with on/reset/cycle; force restricted to off/reset/cycle.",
+      "summary_ja": "KVM/BMC/MCU などのハードウェア電源操作（任意）: on | off | reset | cycle | status。boot_device は on/reset/cycle のみ有効、force は off/reset/cycle のみ。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3565,12 +3565,13 @@
               "reset",
               "cycle",
               "status"
-            ]
+            ],
+            "description": "on = power on; off = power off; reset = reset; cycle = power off then back on as one job; status = non-destructive query of the current state."
           },
           "force": {
             "type": "boolean",
             "default": false,
-            "description": "When false, attempt graceful shutdown/reset first; when true, cut power immediately."
+            "description": "When false (default), the Node requests a graceful shutdown/reset first and waits up to a bounded grace period (default 10 s; MUST NOT exceed 30 s) before reporting; when true, the Node cuts power / asserts reset immediately. Valid only with action off, reset, or cycle (schema; force: true with on/status is invalid, TRN101)."
           },
           "boot_device": {
             "type": "string",
@@ -3579,7 +3580,8 @@
               "cd",
               "pxe",
               "bios"
-            ]
+            ],
+            "description": "Boot device override for the next boot: disk | cd | pxe | bios. Valid only with action on, reset, or cycle; with off or status the request is invalid (TRN101 INVALID_REQUEST)."
           }
         },
         "required": [
@@ -3608,6 +3610,29 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "properties": {
+                "boot_device": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "boot_device"
+              ]
+            },
+            "then": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "on",
+                    "reset",
+                    "cycle"
+                  ]
+                }
+              }
+            }
           }
         ]
       },
@@ -3621,7 +3646,8 @@
               "off",
               "transitioning",
               "unknown"
-            ]
+            ],
+            "description": "State after the action: on | off | transitioning | unknown. transitioning means the request was accepted and the target is still changing when the result is produced (e.g. a force: false graceful attempt whose grace period expired, or a forced cut whose effect is not yet observable); the result is terminal and callers poll again with action status. unknown when the state cannot be determined."
           }
         },
         "required": [
@@ -3687,8 +3713,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Generic inference/completion (model, messages or prompt, params?, stream?); streams via events; all quota, billing and concurrency are enforced by the Node (SYS802 on exhaustion; open result.usage object). Note: result.usage is a sibling of result.output in the job result envelope.",
-      "summary_ja": "汎用推論・生成（model、messages または prompt、任意で params / stream）。イベントでストリーム出力し、クォータ・課金・同時実行はすべて Node が管理（上限超過は SYS802、消費量は任意の result.usage）。 注: result.usage はジョブ結果エンベロープで output と兄弟フィールド。",
+      "summary": "Generic inference/completion (model, messages or prompt, params?, stream?); all quota, billing and concurrency are enforced by the Node (SYS802 on exhaustion; open result.usage object, a sibling of result.output in the job result envelope). With stream: true the text arrives only in model_delta events (final event carries finish_reason) and result.output repeats the full text and finish_reason.",
+      "summary_ja": "汎用推論・生成（model、messages または prompt、任意で params / stream）。クォータ・課金・同時実行はすべて Node が管理（上限超過は SYS802、消費量は任意の result.usage。ジョブ結果エンベロープで output と兄弟フィールド）。stream: true ではテキストは model_delta イベントだけで届き（最終イベントに finish_reason）、result.output に全文と finish_reason を繰り返す。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3761,7 +3787,8 @@
           },
           "stream": {
             "type": "boolean",
-            "default": false
+            "default": false,
+            "description": "false (default): no model_delta events; result.output.text carries the completion. true: text is delivered only in model_delta events (delta chunks); the final model_delta carries finish_reason, and result.output.text MUST equal the concatenation of all delta values in seq order with result.output.finish_reason equal to that finish_reason."
           }
         },
         "required": [
@@ -3785,31 +3812,27 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "The generated text. When streamed via model_delta events it equals the concatenation of all delta values in seq order."
+            "description": "The generated text; the empty string is allowed (empty completion, or cancellation/failure before any text). When streamed via model_delta events it MUST equal the concatenation of all delta values in seq order."
           },
           "finish_reason": {
             "type": "string",
             "minLength": 1,
-            "description": "Recommended values: stop, length, content_filter, cancelled, error."
+            "description": "Recommended values: stop, length, content_filter, tool_calls, cancelled, error. With stream: true it MUST equal the finish_reason of the final model_delta event (cancelled on mid-stream cancellation, error on Node-side failure)."
           }
         },
         "anyOf": [
           {
             "required": [
               "text"
-            ],
-            "properties": {
-              "text": {
-                "minLength": 1
-              }
-            }
+            ]
           },
           {
             "required": [
               "finish_reason"
             ]
           }
-        ]
+        ],
+        "description": "Result object of std.model.generate. At least one of text or finish_reason is present. stream: false: text MUST be present (may be the empty string) and finish_reason SHOULD be present. stream: true: text MUST equal the concatenation of all model_delta delta values in seq order (empty string when no delta was emitted) and finish_reason MUST equal the finish_reason of the final model_delta event (cancelled on mid-stream cancellation, error on failure). Empty completions are valid: text may be \"\" (no minLength)."
       }
     }
   ],

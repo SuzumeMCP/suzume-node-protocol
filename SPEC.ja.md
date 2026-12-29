@@ -1,10 +1,10 @@
-# Suzume Node Protocol v0.1（日本語併設版）
+# Suzume Node Protocol v0.2（日本語併設版）
 
-2026-12-29 · SuzumeMCP/suzume-node-protocol · 正式仕様書 — リリース **v0.1.0**（ワイヤー版 `0.1`、基準パス `/node/v0`）
+2026-12-29 · SuzumeMCP/suzume-node-protocol · 正式仕様書 — リリース **v0.2.0**（ワイヤー版 `0.2`、基準パス `/node/v0`）
 
 英語正本: [`SPEC.md`](SPEC.md) · 機械可読バンドル: [`protocol.json`](protocol.json) · [`operations.json`](operations.json) · [`errors.json`](errors.json)
 
-> **バージョニング要約:** ワイヤー版は `0.1`（major `0`, minor `1`）で、基準パスは `/node/v0` です。同一 major 内の minor 更新は後方互換です。破壊的変更は新しい major（例: `/node/v1`）で行います。`suzume-node` / `suzume-server` のソフトウェア版数はプロトコル版数と独立しています（§1.2）。
+> **バージョニング要約:** ワイヤー版は `0.2`（major `0`, minor `2`）で、基準パスは `/node/v0` です。同一 major 内の minor 更新は後方互換です。破壊的変更は新しい major（例: `/node/v1`）で行います。`suzume-node` / `suzume-server` のソフトウェア版数はプロトコル版数と独立しています（§1.2）。
 
 ## 1. 設計原則・基本ルール
 
@@ -29,7 +29,7 @@ Suzume Node Protocol は SuzumeMCP の公開実装可能な Node ⇔ Server プ�
 | ワイヤーヘッダー | `Node-Protocol: <major>.<minor>`（2 要素のみ。例: `0.1`, `0.2`） | 同一 major は**後方互換**。minor 更新は機能追加と非推奨化（非推奨機能は維持）を行う。 |
 | 仕様リポタグ／Release | `v<major>.<minor>.<patch>`（例: `v0.1.0`, `v0.1.1`） | patch は誤字・明確化・翻訳・緊急セキュリティ停止のみを行い、**ワイヤー互換を変えない**。 |
 
-本リリースは **v0.1.0**（ワイヤー版 `0.1`、基準パス `/node/v0`）です。
+本リリースは **v0.2.0**（ワイヤー版 `0.2`、基準パス `/node/v0`）です。
 
 **プレリリース／開発ビルド:** 正式版ではないビルドやバージョンは明確に区別しなければなりません（例: `0.1-alpha.1` / `0.1-draft`、`/node/unstable`、`experimental_features` によるゲート）。これらはいつでも非互換に変更され得ます。上記の厳格ルールは正式リリースとして公開された時点から適用されます。
 
@@ -48,7 +48,7 @@ Suzume Node Protocol は SuzumeMCP の公開実装可能な Node ⇔ Server プ�
 - HTTPS **必須（MUST）**（非ループバック／ネットワーク越しの接続すべて）。同一ホスト内のループバック（`localhost` / `127.0.0.1` / `[::1]`）への通信は、開発時に限らず一般に平文 `http://` 可（MAY）。リモート・LAN など非ループバックのホストへは HTTPS 必須（MUST）。discovery メタデータから `https://` → `http://` へダウングレードしてはならない。RFC 9421 署名・HPKE E2EE・`signed_bundle` 検証の要件は変わらない。
 - HTTP/1.1 以上。基準パステンプレートは `/node/v{major}` — 本リリースでは **`/node/v0`**。
 - 未知の JSON フィールドは Node / Server 双方で**無視必須（MUST）**（厳格な `DisallowUnknownFields` 禁止）。
-- プロトコルバージョンヘッダー: `Node-Protocol: <major>.<minor>`（数値 2 要素） — 本リリースは `Node-Protocol: 0.1`。
+- プロトコルバージョンヘッダー: `Node-Protocol: <major>.<minor>`（数値 2 要素） — 本リリースは `Node-Protocol: 0.2`。
 - 日時は RFC 3339（UTC）。ハッシュは `sha256:<小文字16進>`。base64url はパディングなし（RFC 4648 §5）。
 - **署名は必須**（§4）。Bearer token は不使用。
 - 全実装は署名付き平文に対応必須（**MUST**）。Server / Node はそれぞれ独立に本番エンドポイントの平文を拒否可能（§5）。
@@ -80,7 +80,7 @@ RFC 準拠を保ちつつ **Shift-JIS / CP932 / EUC-JP / ISO-2022-JP / UTF-16LE 
 - 文字制約: 小文字 `[a-z0-9._-]` のみ、空セグメント（`..`）禁止、全長 128 文字以内、`x.` 名はドット区切りで **4** セグメント以上（`x.<reverse-domain>.<action>`、例: `x.dev.google.action`）。
 - 同じ 3 プレフィックス規則が以下に適用される:
   - `manifest.operations[]` の操作名およびジョブの `operation` フィールド;
-  - `exclusive` ロックグループ名（v0.1 標準グループ: `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`）;
+  - `exclusive` ロックグループ名（v0.2 標準グループ: `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`）;
   - `result.usage` オープンオブジェクトのカスタムキー（予約コアキーは `unit`, `input`, `output`。追加キーは `std.*` / `dev.*` / `x.*` 必須）;
   - `experimental_features` のキー（通常 `dev.<domain>.<action>`、第三者フラグは `x.<reverse-domain>.<action>`）。値は boolean。
 
@@ -117,9 +117,9 @@ RFC 準拠を保ちつつ **Shift-JIS / CP932 / EUC-JP / ISO-2022-JP / UTF-16LE 
 | `POST /node/v0/requests` | 本番 | 人の承認・入力依頼 |
 | `GET/DELETE /node/v0/requests/{id}` | 本番 | 返事の取得・取り下げ |
 | `POST /node/v0/events` | 本番 | ジョブ外通知 |
-| `/node/v0/streams` | 予約 | 音声・映像ストリーム（v0.1 以降、WebRTC 等） |
+| `/node/v0/streams` | 予約 | 音声・映像ストリーム（v0.2 以降、WebRTC 等） |
 
-WebSocket トランスポートと汎用 `io` チャンネルは **v0.1 以降へ予約**です。
+WebSocket トランスポートと汎用 `io` チャンネルは **v0.2 以降へ予約**です。
 
 ### ロングポーリングの `wait` クエリパラメータ
 
@@ -143,7 +143,7 @@ WebSocket トランスポートと汎用 `io` チャンネルは **v0.1 以降�
 
 ```json
 {
-  "protocol_versions": ["0.1"],
+  "protocol_versions": ["0.2"],
   "base_url": "https://example.com/node/v0",
   "pairing": "approval",
   "transports": ["http/1.1", "h2", "h3"],
@@ -174,10 +174,10 @@ WebSocket トランスポートと汎用 `io` チャンネルは **v0.1 以降�
 }
 ```
 
-- `protocol_versions[]`: Server が提供するワイヤー版（`<major>.<minor>`）の配列（例: `["0.1"]`、複数 major 提供時は `["0.1", "1.0"]`）。Node は双方対応の最高版を選び、その major で `/node/v{major}` が決まる。一致なし／非対応は **`426 TRN105`**（`supported_versions[]` 付き）。
+- `protocol_versions[]`: Server が提供するワイヤー版（`<major>.<minor>`）の配列（例: `["0.2"]`、複数 major 提供時は `["0.2", "1.0"]`）。Node は双方対応の最高版を選び、その major で `/node/v{major}` が決まる。一致なし、または未対応の `Node-Protocol` 値／パスは **`426 TRN105`**（`supported_versions[]` 付き）。
 - `transports[]`: 対応トランスポート。`http/1.1` は必須、`h2` / `h3` は互換アップグレード（`Alt-Svc` でも広告、版数は上げない）。
-- `sig_algs[]`: 受け入れる HTTP メッセージ署名アルゴリズム（v0.1: `ecdsa-p256-sha256`）。
-- `e2ee_suites[]`: 受け入れる HPKE スイート識別子（v0.1: `hpke-base-p256-hkdf-sha256-aes-256-gcm`）。
+- `sig_algs[]`: 受け入れる HTTP メッセージ署名アルゴリズム（v0.2: `ecdsa-p256-sha256`）。
+- `e2ee_suites[]`: 受け入れる HPKE スイート識別子（v0.2: `hpke-base-p256-hkdf-sha256-aes-256-gcm`）。
 - `experimental_features{}`: 機能フラグ名（3 プレフィックス規則、通常 `dev.<domain>.<action>`）→ boolean のマップ。既定 OFF。
 - `disabled[]`: ピンポイント停止リスト。エントリ形式は [`protocol.json`](protocol.json) の `disabled_entry_schema`（§13）。無効化操作は `AUT205` で既定拒否。discovery の値は検証済み署名バンドルの写しです（下記「署名済み discovery バンドルとキルスイッチ検証」）。
 - `security_advisories[]`: `disabled[]` と提供中のプロトコル版に該当する公開セキュリティアドバイザリ（`SNP-SA-YYYY-NNN`、[`protocol.json`](protocol.json) の `security_advisory_schema`）。`disabled[]` と同様、discovery の値は検証済み署名バンドルと一致していなければなりません（MUST）。
@@ -204,8 +204,8 @@ Node は commitment のみ送信する（`node_commit` ＝ RFC 8785 JCS `{"node_
 {
   "name": "desk-pc",
   "platform": "windows/amd64",
-  "software": "suzume-node/0.1.0",
-  "protocol_versions": ["0.1"],
+  "software": "suzume-node/0.2.0",
+  "protocol_versions": ["0.2"],
   "host": "workstation-1",
   "tags": ["office"],
   "node_commit": "..."
@@ -389,7 +389,7 @@ Node と Server 間のペイロードを暗号化します（Server は復号可
 }
 ```
 
-非対応ピアは `{"supported": false, "policy": "off"}` を送る。Node はジョブ実行前に、上記の対称規則を用いてローカルで `server.policy` と `mode` を自身のポリシーと照合必須（**MUST**）。応答が自身の計算と矛盾する場合、Node は本番ジョブを実行せず、`PUT /e2ee` を再実行しなければなりません（MUST）。`e2ee_key` は署名鍵とは別であり、ペアリング確認コードには含めない。`disabled[]` で停止されたスイートはネゴシエーションされない。
+非対応ピアは `{"supported": false, "policy": "off"}` を送る。Node はジョブ実行前に、上記の対称規則を用いてローカルで `server.policy` と `mode` を自身のポリシーと照合必須（**MUST**）。応答が自身の計算と矛盾する場合、Node は本番ジョブを実行せず、`PUT /e2ee` を再実行しなければなりません（MUST）。`e2ee_key` は署名鍵とは別であり、ペアリング確認コードには含めない。`disabled[]` で停止されたスイートはネゴシエーションされない（本番使用は該当する `CRP301`/`CRP302` で失敗）。
 
 ### HPKE 構造
 
@@ -513,7 +513,7 @@ Server から Node への能動疎通確認はジョブ操作 `std.node.ping` �
 
 - `status`: `approved` | `pending` | `rejected`。未承認操作は実行されない。操作定義が変わると `pending` に戻る。現在の状態は `GET /node/v0/manifest`（PUT 応答と同じ形式）でポーリングする。
 - `risk`: `read` | `write` | `destructive`（参考値。認可は Server が握る）。
-- **命名**: 3 プレフィックスのみ（`std.` / `dev.` / `x.`）。文字は小文字 `[a-z0-9._-]`、空セグメント禁止、128 文字以内、`x.` は 4 セグメント以上。§1.5 参照。
+- **命名**: 3 プレフィックスのみ — `std.<domain>.<action>`（公式安定）、`dev.<domain>.<action>`（公式実験用・既定 OFF）、`x.<reverse-domain>.<action>`（第三者）。文字は小文字 `[a-z0-9._-]`、空セグメント禁止、128 文字以内、`x.` は 4 セグメント以上。§1.5 参照。
 - **`mounts[]`**: 統一 POSIX マッピングと `std.fs.*` の `path_mode` 契約に必要。認可・大小文字比較は `path_style` と `case_sensitive` に従いネイティブ実パスで実行必須（**MUST**）。各マウントの項目:
   - `mount`（必須）: POSIX 仮想マウント点（`/`・`/c`・`/photos`）、パターン `^/(?:[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*)?$`。`mount` の値は 1 つの manifest 内で一意でなければならない（重複は `400 TRN101` で拒否）。
   - `path_style`（必須）: `windows` | `posix` | `virtual_root`、`case_sensitive`（必須）: boolean。
@@ -536,10 +536,10 @@ Server から Node への能動疎通確認はジョブ操作 `std.node.ping` �
   - 各 doc は UTF-8 本文の `hash`（`sha256`）を持つ。Server は検証・再計算し、承認を `(doc id, hash)` 単位で管理する。
   - **内容が 1 文字でも変わったら `pending` に戻り、人の再承認まで再隔離される。**
   - doc の承認／拒否状態は `GET /node/v0/manifest` の `docs[].status`（`approved` | `pending` | `rejected`）で返る。
-- **`exclusive`**: 同じ `exclusive` ロックグループを持つ操作は同時 1 セッションのみ。v0.1 標準グループは `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`。
+- **`exclusive`**: 同じ `exclusive` ロックグループを持つ操作は同時 1 セッションのみ。v0.2 標準グループは `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`。
   - **ロックキー**: `(排他グループ, target_id ?? null)`。`target_id` があるジョブはその target スコープを、無いジョブは Node 既定スコープ（`null`）を占有します。異なる target スコープ同士（`null` と具体的な target を含む）は競合しません。
   - **誰がどこで拒否するか（Server が主体、Node は防御）**: Server は別の実行中ジョブがロックキーを占有しているジョブを配送（リース）してはならず（MUST NOT）、待機中のジョブは Server のキューに `queued` のまま残り、解放時に配送されます。同じロックキーの 2 ジョブを 1 つの Node へ同時に配送してもなりません。防御として（Server の状態喪失時など）、既に同じロックキーをローカルで保持している Node がそのジョブを受け取った場合は `ack` を `{"accepted": false, "error": {"code": "JOB503", "name": "RESOURCE_BUSY", "retryable": true}}` で拒否 MUST。ジョブを受理した後に競合が判明した場合は `state: "failed"`・`result.error` `JOB503` で報告します。`JOB503` をジョブ配送時の素の HTTP エラーとして返すことはありません。
-  - **ライブ配信はロックを保持する**: `live: true` の `std.desktop.screenshot` はストリーム全体にわたって `std.desktop.capture` を保持します（ジョブ終了まで: `live_gone`・キャンセル・`max_frames`・エラー）。v0.1 にライブ専用のロックグループはありません: 同じロックキーの他の `std.desktop.screenshot` は Server のキューで待機し（または Node の防御で `JOB503`）、ストリーム終了まで実行されませんが、`std.desktop.session` の操作（`std.input.*`・`std.clipboard.*`・`std.desktop.window`）はブロックされません。
+  - **ライブ配信はロックを保持する**: `live: true` の `std.desktop.screenshot` はストリーム全体にわたって `std.desktop.capture` を保持します（ジョブ終了まで: `live_gone`・キャンセル・`max_frames`・エラー）。v0.2 にライブ専用のロックグループはありません: 同じロックキーの他の `std.desktop.screenshot` は Server のキューで待機し（または Node の防御で `JOB503`）、ストリーム終了まで実行されませんが、`std.desktop.session` の操作（`std.input.*`・`std.clipboard.*`・`std.desktop.window`）はブロックされません。
   - **解放とアイドル期限（リース）**: ロックはジョブ完了（result 受理）・キャンセル・Node のオフライン（`offline_stop_sec`）で即時解放されます。それ以外はロック保持ジョブが実行中である限り保持され、**30 秒**のアイドルタイマーは**ロック保持ジョブ自身の活動** — 受理された `events` バッチ、`/content` チャンク、`/live` フレーム — によってのみリセットされます。heartbeat はアイドルタイマーを延長しません（Node の heartbeat も、その中の `running_jobs` も同様）。その活動が無いまま 30 秒経過するとロックのリースが失効し、Server はロックを解放してジョブを `unknown`（`ack` 後の音信不通、自動再実行は MUST NOT）にします。リース失効で `unknown` になったジョブに後から届いた `result` も、その終了状態として受理されます。
 
 ### `std.fs.*` のパス契約（`path_mode`）
@@ -547,7 +547,7 @@ Server から Node への能動疎通確認はジョブ操作 `std.node.ping` �
 `std.fs.*` の引数は `{ path_mode, mount?, path }` を取る:
 
 - **`path_mode: "posix"`（既定）**: Server は統一 POSIX 仮想ツリー（`/nodes/<node_id>/...`）上で動作し、`/nodes/<node_id>/` を剥がしてマウントを解決し、`{"path_mode": "posix", "mount": "/c", "path": "Users/me/report.txt"}` を Node へ渡す。**実パス解決は Node 側**（Windows ドライブ/UNC/`\\?\Volume{...}`、POSIX FS、Android/iOS 仮想ルート `/photos`/`/media`/`/files`、カスタムバックエンド）で行う。
-- **`path_mode: "native"`**（`node_id` 明示）: Server は正規化せず素通しする。Node 側で解決し、曖昧／相対パスは **`OPS701`** で拒否、symlink・保護パス規則を強制する。
+- **`path_mode: "native"`**（`node_id` 明示）: Server は正規化せず素通しする。Node 側で解決し、曖昧／相対パスは **`OPS701`** で拒否、symlink・保護パス規則を強制する。Android/iOS の内部仮想ルートは Node 内で有効なまま。検証できないカスタムのネイティブパスは、ガードレールを黙って迂回させず、Node が安全に処理または拒否する。
 - POSIX 変換は表示・入口のスキンに過ぎない。認可・保護パス判定・大小文字比較は必ず解決後のネイティブ実パスとマウントの `path_style` / `case_sensitive` で実行必須（**MUST**）。
 
 ## 8. ジョブ・ストリームイベント・結果
@@ -664,7 +664,7 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
   - **E2EE モード**: Server は**必ず `200 OK`**（`206` 禁止）、`Content-Length` は暗号文長（平文長 + 81B）、応答ヘッダーは `Node-Range`＋`Node-E2EE`。HTTP `Range`/`Content-Range` は不使用。
 - **保存容量クォータ（`DAT605`）**: Server は保存するコンテンツの総量に上限を設けてもよく（MAY）、その上限を discovery（§3）の `limits.storage_max_bytes` で広告します。`PUT /content` がこの上限超過で受け入れられない場合、Server は `507 DAT605` を返し、上限が既知ならエラーオブジェクトに `storage_max_bytes` を含めます。Server は空きを作るために既存のコンテンツを自動削除してはなりません（MUST NOT）。本プロトコルは content-addressed（CAS）ストアやファイルのバージョニングモデルを定義しません: コンテンツは受信側が選ぶ期間、ジョブ／content 参照ごとに保持されます。
 - **`Content-Digest`** は常に実ワイヤー本文（E2EE 時は暗号文）をハッシュする。
-- **`PUT /content` 再開・再試行のべき等性**は暗号文 `Content-Digest` ではなく **平文 `Node-Range`＋最終ファイル全体 `sha256`** で判定する（全体不一致は **`422 DAT601`**）。
+- **`PUT /content` 再開・再試行のべき等性**は暗号文 `Content-Digest` ではなく **平文 `Node-Range`＋最終ファイル全体 `sha256`**（`args.content.sha256` で宣言し、ファイルを使用可能にする前に検証）で判定する — 新しい HPKE 暗号化では試行ごとに暗号文とダイジェストが変わるため —（全体不一致は **`422 DAT601`**）。同じジョブのコンテンツ対象へ同じ平文範囲を再送した場合は、バイトを重複・破損させずべき等に受理しなければなりません（MUST）（部分は `202`、最終は `204`）。
 - `Node-Range` は RFC 9421 署名および HPKE AAD の対象（§4, §5）。
 
 ### POST /node/v0/jobs/{id}/live
@@ -742,7 +742,7 @@ approval には `{"state": "resolved", "option_id": "ok"}`、`type: "input"` に
 }
 ```
 
-- **ワイヤー上に必須の `message` / `message_ja` はない。**
+- **ワイヤー上に必須の `message` / `message_ja` はない。** クライアントは `code` を鍵に自前の辞書で翻訳します。
 - 任意 `detail`: 安全な人間向けデバッグ情報（秘密情報・トークン・鍵・生ペイロード禁止）。プログラム的にパースしない。
 - 任意 `location`: `{ "file", "line", "column", "field" }`（すべて任意）。
 - コード固有の追加メンバーも許可（例: `server_time`, `last_seq`, `supported_versions[]`, `storage_max_bytes`）。
@@ -768,7 +768,7 @@ approval には `{"state": "resolved", "option_id": "ok"}`、`type: "input"` に
 | `TRN102` | `REQUEST_TIMEOUT` | 408 | `http` | `true` | アップロードやチャンク送信がServer側の受信タイムアウト内に完了しなかった場合に返されます。 |
 | `TRN103` | `PAYLOAD_TOO_LARGE` | 413 | `both` | `false` | 署名前ペアリング本文（4 KiB）、JSON本文（既定1 MiB）、平文チャンク（既定8 MiB）、ライブフレーム（既定8 MiB）、または過大なジョブ結果の上限超過時に返されます。 |
 | `TRN104` | `UNSUPPORTED_MEDIA_TYPE` | 415 | `http` | `false` | エンドポイントが想定外のメディア型を受信した場合（例：/live に画像以外、E2EE中に `application/suzume-node-e2ee` 以外など）に返されます。 |
-| `TRN105` | `UNSUPPORTED_VERSION` | 426 | `http` | `false` | Node-Protocol のバージョンまたは URL パスが対応していません。エラーオブジェクトに Server が受け付ける supported_versions[]（例: ["0.1"]）を含めます。Node は GET /.well-known/suzume-node で交渉し、相互対応する最も高いバージョンを選択してください。 |
+| `TRN105` | `UNSUPPORTED_VERSION` | 426 | `http` | `false` | Node-Protocol のバージョンまたは URL パスが対応していません。エラーオブジェクトに Server が受け付ける supported_versions[]（例: ["0.2"]）を含めます。Node は GET /.well-known/suzume-node で交渉し、相互対応する最も高いバージョンを選択してください。 |
 | `TRN106` | `NOT_FOUND` | 404 | `both` | `false` | 存在しない pairing_id / job_id / request_id / target_id / パスを指定した場合に返されます。 |
 | `TRN107` | `CONFLICT` | 409 | `both` | `false` | 同一job_idへの別内容result再送、他node_id（失効済み node_id を含む）に登録済みの鍵の指定、同一request_keyへの別内容送信など状態競合時に返されます。 |
 | `AUT201` | `UNAUTHORIZED` | 401 | `http` | `false` | 必須署名がない、keyidが承認済みnode_idと一致しない、またはNodeが失効している場合に返されます。検証済みの AUT201 を受けた Node は直ちに停止し、保存済みの node_key・e2ee_key を破棄して新しい node_key（新しい node_id）で再ペアリングしなければなりません。 |
@@ -949,6 +949,21 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **`std.clipboard.set`**: `text` XOR `data_base64`。`charset` は `data_base64` とのみ有効で `text` との併用は禁止（`paste` と同じ。それ以外は `TRN101`）。出力は `bytes_written` 必須、`truncated` の既定は `false`。
 - **`paste` と `restore_clipboard`**: 既定 `true`。Node は成功・エラー・キャンセル・タイムアウトの全終了経路で元のクリップボードを復元します。貼り付け中にクリップボードが変わっていた場合（OS のシーケンス番号が異なる）は新しい内容を上書きしてはなりません（MUST NOT）。元のクリップボードが機密／sensitive だった場合は読み取りもスナップショットもせず（MUST NOT）、復元を省略してよく（MAY）、機密内容を漏らしてはなりません。
 
+### モデル生成ストリーミングの意味論（規範）
+
+- **非ストリーム（`stream: false`、既定）**: Node は `model_delta` イベントを送ってはならず（MUST NOT）、`result.output.text` を必ず含め（空の補完では空文字列 `""` 可）、`result.output.finish_reason` を含めることを推奨します（SHOULD）。
+- **ストリーム（`stream: true`）**: 生成テキストは **`model_delta` イベントでのみ**届きます — 各イベントは増分の `delta` 文字列を持ち（`data`・`message` は使わない。`delta: ""` は可）、最後の `model_delta` イベントが非空の `finish_reason`（例: `stop`, `length`, `content_filter`, `tool_calls`, `cancelled`, `error`）を持ちます。`finish_reason` を持つイベントの後に `model_delta` は続きません。終端の `result.output` は `text` ＝ `seq` 順の全 `delta` 値の連結（delta が 1 つも無ければ `""`）と、`finish_reason` ＝ その最終 `model_delta` イベントの `finish_reason` を MUST で含みます。つまり全文はイベントと `result.output.text` の両方に現れ、どちらで読んでも構いません。
+- **空の補完**: `result.output.text` は `""` で構いません。出力スキーマは `text` **または** `finish_reason` を要求し（`text` に `minLength` は無い）、`{"text": ""}` も `{"finish_reason": "stop"}` も有効です。`text: ""` かつ `finish_reason: "stop"` は正当な空の補完を表します。
+- **ストリーム中のキャンセルと失敗**: キャンセル時、Node は生成を停止し（MUST）、それ以上の `delta` テキストを送ってはなりません（MUST NOT）。まだ `finish_reason` を持つ `model_delta` を送っていなければ、`delta: ""`・`finish_reason: "cancelled"` の最終 `model_delta` を 1 つ送ることを推奨します（SHOULD）。ジョブは `state: "cancelled"`・`result.error` `JOB505` で終了し（§7）、`result.output.text` は実際に送った delta の連結（無ければ `""`）、`result.output.finish_reason` は `"cancelled"` を MUST で持ちます。Node 側の失敗ではジョブは `state: "failed"`（`result.error` 必須）で終了し、`result.output.text` はそれまでに送った分、`result.output.finish_reason` は `"error"` です。
+- **`result.usage`**: `result.output` の兄弟フィールドで、開かれたオブジェクトです（キーは実装定義。例: `input`/`output` のトークン数）。キャンセルや失敗時は、実際に生成した最後の delta までの消費トークンを報告することを推奨します（SHOULD）。その値は最善努力であり、完全とは仮定してはなりません。
+
+### KVM 電源の意味論（規範）
+
+- **アクション**: `on` は電源投入、`off` は電源切断、`reset` はリセット、`cycle` は電源を切ってから再び入れる（1 ジョブで実行）、`status` は現在の `state` を返す非破壊の照会です。
+- **`boot_device` の適用範囲**: `boot_device`（`disk` | `cd` | `pxe` | `bios`）は次の起動のブートデバイスを選び、**`on`・`reset`・`cycle` のみ**で有効です。`off` や `status` と組み合わせた場合は無効なリクエストとして Node が **`TRN101 INVALID_REQUEST`** で拒否し（スキーマ `allOf`）、黙って無視してはなりません。
+- **`force` と猶予待機**: `force` は `off`・`reset`・`cycle` のみで有効です（`on`/`status` で `force: true` は無効 → `TRN101`）。`force: false`（既定）のとき Node はまず対象に穏やかなシャットダウン／リセットを要求し、結果を返すまで有界の猶予期間 — **既定 10 秒、最大 30 秒（MUST NOT exceed）** — まで待ちます。`force: true` のときは穏当な経路を待たず直ちに電源を断つ／リセットを指示します。
+- **結果の `state`**: `on` | `off` | `transitioning` | `unknown` を**アクション後**の状態として返します。呼び出し中に対象が要求状態に達した場合は `on`/`off`。呼び出しが終わった時点で対象がまだ変化中なら `transitioning` です — 例えば `force: false` の猶予期間が満了しても対象が状態に達しなかった場合や、`force: true` の遮断効果がまだ観測できない場合。この結果は終端であり、呼び出し側は `action: "status"` で再度ポーリングします。状態を判定できない場合（BMC 到達不能など）は `unknown`。`status` は現在の状態を返します。
+
 ## 13. 機械可読スキーマバンドル（`protocol.json`, `operations.json`, `errors.json`）
 
 本リポジトリの各リリースタグ `v<major>.<minor>.<patch>` には、仕様書に加えて実装が自動組み込み・検証に使える 3 つの JSON ファイルが含まれます。
@@ -957,7 +972,7 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 
 | フィールド | 意味 |
 | --- | --- |
-| `protocol_major`, `protocol_minor`, `spec_patch` | プロトコル版数要素（現在 `0`, `1`, `0` → ワイヤー `0.1`, Release `v0.1.0`） |
+| `protocol_major`, `protocol_minor`, `spec_patch` | プロトコル版数要素（現在 `0`, `2`, `0` → ワイヤー `0.2`, Release `v0.2.0`） |
 | `schema_version` | バンドル形式自体の版数（現在 `0.1`） |
 | `release_status` | `official` \| `pre-release` \| `draft`（現在 `official`） |
 | `base_path_template` | `/node/v{major}` → 本リリースでは `/node/v0` |
@@ -1001,7 +1016,7 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - 自動追従する実装は次を守る必須（**MUST**）: (1) **同一 major 内の非破壊 minor/patch リリースのみ**追従、(2) Ed25519 署名と `SHA256SUMS.txt` を検証、(3) `disabled[]` を即時適用（ピンポイント既定拒否）、(4) **新しい major へ自動移行してはならない**（人間の切替が必要）。プレリリース／ドラフトも自動追従禁止。
 - discovery（§3）の `signed_bundle` は、まさにこのリリースアセットを指します — `protocol.json` アセット（`url` ＋ `sha256`）、その分離 Ed25519 署名 `protocol.json.sig`（`sig_url`）、およびリリース公開鍵（`key_id` ＝ PEM バイト列の SHA-256、`PUBLIC_KEY_SHA256.txt` と同じ値）。Node は discovery の `disabled[]` や `security_advisories[]` を適用する前に、ピン留めしたリリース鍵でそのバンドルを検証します。検証できない discovery 文書でキルスイッチの状態を変えてはなりません（§3）。
 
-## 14. v0.1 規範的明確化（ワイヤー層・`std.*` 相互運用性）
+## 14. v0.2 規範的明確化（ワイヤー層・`std.*` 相互運用性）
 
 - **`operation_hash` と `manifest_hash`**：`manifest_hash` は `"sha256:" + lowercase_hex(SHA-256(RFC 8785 JCS(送信されたそのままの manifest オブジェクト)))`（デフォルト値補完なし・未知フィールド削除なし）。`operation_hash`（および `PUT /manifest` 応答の `operations[].hash`）は `"sha256:" + lowercase_hex(SHA-256(RFC 8785 JCS(送信されたそのままの operation オブジェクト)))` とします。
 - **HPKE AAD のバイト列正規化**：LF（`0x0A`）区切り UTF-8、末尾 LF なし。`method` は大文字 HTTP メソッド（`GET`/`PUT`/`POST`）、`@authority` は小文字 `host[:non-default-port]`、`path+query` は先頭 `/` 付きの生ターゲット（クエリなしなら `?` を省略）、`keyid` と `nonce` は引用符なし、`Node-E2EE` は OWS をトリムした生ヘッダ値、`status` は 10 進 ASCII、`node-range`/`content-range` 不在時は空文字列行 `""` とします。
@@ -1009,7 +1024,6 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **ジョブ・イベント・`/content` / `/live` のエッジケース**：`POST /jobs/{id}/events` は欠番を含むバッチを原子的に拒否します（`409 JOB501`、部分書き込みなし）。`model_delta` は `delta` を使い、同一イベントで `data` と `delta` を混在させません。`result` のリプレイ同一性判定は RFC 8785 JCS で行います。`args.content.direction` は **Server 視点**（`"download"` = Server が Node からダウンロード、Node → Server、`std.fs.read` が使用。`"upload"` = Server が Node へアップロード、Server → Node、`std.fs.write` が使用）で、`operations.json` の `const`（`std.fs.read` = `"download"`、`std.fs.write` = `"upload"`）と同じ規約です。0 バイトアップロードは空ボディ＋`Node-Range: bytes */0` で `PUT /content` を送り `204` を返します。`chunk_max_bytes` 超ファイルへの範囲なし `GET /content` は `413 TRN103`。`frame_max_bytes` は E2EE 平文フレーム全体（`4B BE長 + meta JSON + 画像バイト`）に適用します。E2EE ライブ時は `live_frame_meta.mime_type`（`image/jpeg` | `image/png` | `image/webp`）が必須です。`capture_id` を省略するのは `live: true` 終了結果のみで、各フレームの `Node-Frame-Meta` には引き続き必須です。`POST /requests` は新規 `201`、冪等リプレイ `200`。
 - **正規化座標・シェル・オーバーレイ規定**：`coord_mode: "normalized"` の `0..1000` は `clamp(floor(n * (size - 1) / 1000), 0, size - 1)` でピクセルへ変換します（`n = 1000` で `OPS705` にならない。`size` = `rect.width`/`rect.height`、操作ごとの pixel 原点は §12「座標空間と入力ジオメトリ」参照）。合計待機時間 60 秒超過は **`TRN101`**（`OPS701` は使いません）。`std.shell.exec` の `shell: "direct"` は `command` を実行ファイル、`args[]` を後続引数として起動し、`shell: "auto"`（既定）は Windows で `cmd`、POSIX/macOS で `sh` を選び、`cp932`/`ms932` の報告 `charset` は `"windows-31j"` に正規化します。`actor.overlay` の既定は `false` で、Node が `features["std.input.overlay"] = true`（manifest・heartbeat・`std.node.info`）を宣言していない限り Server は `actor.overlay: true` を送ってはなりません（MUST NOT）。`std.input.send` / `std.input.send_screen` で `actor.overlay: true` が描画できない（または機能が未宣言の）場合、ロック・保護デスクトップは `OPS706`、オーバーレイ非対応のヘッドレス／KVM 環境は `OPS709` で fail-closed に拒否します。
 - **独立検証可能な `wire_schemas`**：`protocol.json` の `wire_schemas` は単独で完結する Draft 2020-12 スキーマです（全 `$ref` が `#/$defs/...` 相対参照）。RFC 3339 UTC 日時は `rfc3339_utc` の正規表現でも強制します。
-
 
 - **`x.*` 命名**: `x.*` 名はドット区切りで 4 セグメント以上（`x.<reverse-domain>.<action>`）。`operations.json` の `namespace_rules.x_min_segments` は 4 で、`protocol.json` の `prefixed_name` もこれに一致します。
 - **前方互換性**: 未知の JSON フィールドは無視必須（MUST）。`operations.json` のスキーマを `additionalProperties: false` でコンパイルしてはならない。
@@ -1020,7 +1034,7 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **シェル実行の詳細（`std.shell.exec`）**: `shell: "auto"`（既定）は Windows で `cmd`、POSIX/macOS で `sh` を使い、実際に使ったインタプリタを `result.output.shell_used` で報告します。`args[]` は `shell: "direct"` のときだけ有効で、それ以外のシェル（または `shell` 省略）で `args` を渡した場合は Node が ack を `TRN101` で拒否します。`env` は Node が継承する環境に追加され、`null` 値は継承変数を解除します。Windows では名前の大小文字を区別せず、大小文字だけが違う継承変数を上書きします。`cwd` は絶対ネイティブパス必須（相対は `OPS701`）、存在しない・ディレクトリでない `cwd` は `OPS717 COMMAND_LAUNCH_FAILED`。`stdin`/`stdin_base64`（base64 では NUL 可、どちらも `json_max_bytes` 上限）は全量を書き込んでから子の stdin を閉じます（EOF）。`output_encoding: "raw"` は `encoding: "base64"` の生バイトと最善努力の `charset` で `output` イベントを出し、名前付き charset や `"utf-8"` は文字境界を保って UTF-8 へ変換してからチャンク化し、`encoding: "utf8"`・`charset: "utf-8"`・`charset_source: "forced"` で `output` イベントを出します。キャンセル（`JOB505`）やタイムアウト（`JOB504`）では、Node はプロセスツリー全体（POSIX はプロセスグループ、Windows は Job Object）を終了 MUST。タイムアウト時は `state: "failed"`・`JOB504`・`output.timed_out: true` で報告します。Windows の `signal` は `""` で、強制終了は `exit_code` に出ます（例: `3221225786` = `0xC000013A`）。
 - **デスクトップ・ロック分離・入力（`std.desktop.*` / `std.input.*`）**: `std.desktop.screenshot` は `exclusive: "std.desktop.capture"` とし、`live: true` 配信中も `std.input.send`（`std.desktop.session`）をブロックしない。クロスプラットフォームな `capture_mode` / `actual_capture_mode`（既知値 `wgc`, `gdi`, `screencapturekit`, `pipewire`, `xshm`, `mediaprojection`, `replaykit`, `v4l2`, `ipmi`, `framebuffer` に加え `^[a-z0-9_.-]+$` の実装定義名。結果の `actual_capture_mode` は必須）と `coord_space`（`physical_virtual_desktop`, `logical_points`, `dp`, `framebuffer`）に対応。最大 `16384x16384` かつ `64M` 画素（超過は `OPS713`）。`output_schema` は `oneOf` で分岐（単発キャプチャ vs `live: true`）。`std.desktop.elements` は 500 件超過時に `truncated: true`。`std.desktop.window` は `move` で `x`/`y`、`resize` で `width`/`height`（`>= 1`）必須。`std.input.send` は非空の `window_id` と `capture_id` または `element_id` が必須（`window_id` 内で見つからなければ `OPS716`、曖昧/無効要素は `OPS712`）。押しっぱなしのキー・マウスボタンはエラー・キャンセル・ジョブ終了時に必ず解放する。`wait`・`long_press`（上限 `30000` ms）・`drag`/`swipe`・`type_keys` 遅延の合計は 60 秒以内（超過は `TRN101`）。キー名は `$defs/canonical_key_names`（＋`$defs/key_name` の文書化された別名。非対応は `OPS709`）に従う。§12 の Wave 4 規範節（座標空間、キャプチャバックエンド・スクリーンショットオプション・`capture_id` 検証、要素モデル・ウィンドウ同一性、ウィンドウ制御、入力アクション・キー・スクロール・`system_action` の意味論、ライブストリームのライフサイクルと 429 対応、クリップボードの機密性）を適用します。
 - **クリップボード・機密保護**: `std.clipboard.set` は `text` と `data_base64` の排他（`oneOf`）、`charset` は `data_base64` とのみ有効（`text` との併用禁止）、出力は `bytes_written` 必須。`std.clipboard.get` と `paste` は OS のパスワードマネージャー／機密除外マーカー（`ExcludeClipboardContentFromMonitorProcessing`, `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`, `EXTRA_IS_SENSITIVE`）を尊重必須: 機密内容は決して返さず、`std.clipboard.get` は `data_base64`/`charset` を省いて `{text: "", sensitive: true}` を返します。
-- **KVM・モデル**: `std.kvm.power` は `on`/`off`/`reset`/`cycle`/`status`、任意 `boot_device`、`force`（`off`/`reset`/`cycle` のみ）、`state: "transitioning"` に対応。`std.model.generate` は `messages`（`minItems: 1`）と `prompt` の排他（`oneOf`）、`model_delta` イベントでストリーム、`result.usage` は `output` と兄弟フィールド。
+- **KVM・モデル**: `std.kvm.power` は `on`/`off`/`reset`/`cycle`/`status`、任意 `boot_device`（`on`/`reset`/`cycle` のみ有効。`off`/`status` は `TRN101`）、`force`（`off`/`reset`/`cycle` のみ）、操作後の `state`（`transitioning` を含む）に対応し、`force: false` では最大 30 秒（既定 10 秒）の猶予期間まで待って返します。`std.model.generate` は `messages`（`minItems: 1`）と `prompt` の排他（`oneOf`）で、`stream: true` のときテキストは `model_delta` イベントでのみ届き（最終イベントが `finish_reason` を持ち、その後に `model_delta` は続かない）、`result.output` に連結した全文と `finish_reason` を繰り返します（`text: ""` 可。キャンセルは `finish_reason: "cancelled"` と `JOB505`）；`result.usage` は `result.output` と兄弟フィールドです。
 - **`operations.json` の補助スキーマ**: `$defs` に `content_ref`（`args.content`）・`manifest_mount`・`manifest_target`・`manifest_doc`・`actor`・`job_event`・`node_event`・`canonical_key_names`・`key_name`・`norm_rect`・`prefixed_name`・`feature_flags`・`node_limits` を収録（`actor`・`feature_flags`・`node_limits` は `protocol.json` と同じ定義）。
 - **エラーコードと scope**: `TRN101`・`TRN103`・`TRN106`・`TRN107`・`AUT205`・`AUT207`・`DAT601`・`DAT603`・`SYS801`・`JOB505` は `scope: "both"`。新規に `JOB504`（`JOB_TIMEOUT`）・`JOB505`（`JOB_CANCELLED`）・`JOB506`（`JOB_EXPIRED`、`http`）・`OPS710`（`DIR_NOT_EMPTY`）・`OPS711`（`ROOT_DELETE_FORBIDDEN`）・`OPS712`（`ELEMENT_AMBIGUOUS`）・`OPS713`（`IMAGE_LIMIT_EXCEEDED`）・`OPS714`（`ALREADY_EXISTS`）・`OPS715`（`OS_ACCESS_DENIED`）・`OPS716`（`TARGET_NOT_FOUND`）・`OPS717`（`COMMAND_LAUNCH_FAILED`）・`OPS718`（`UNSUPPORTED_PARAMETER`）・`OPS719`（`ENCODE_TOO_LARGE`）・`DAT606`（`IO_ERROR`、再試行可）を追加。`JOB502` の名前は `OPERATION_HASH_MISMATCH`（コード `JOB502` は不変。v0.1.0 の `MANIFEST_HASH_MISMATCH` は誤解を招く名称でした）。heartbeat の `manifest_hash` 不一致は Server が `manifest_required` で扱い（§6）、`JOB502` ではありません。`result` scope コードの `http_status` は助言にすぎません（§11）。
 - **ペアリングの信頼・状態・ロックアウト**: `POST /pair` の `201` 応答は本文の `server_key` 自身による自己署名（`keyid` = その鍵の thumbprint、`"signature";req` 省略）。Node は使う前に検証し、`server_key` のピン留めは人が確認コードを確認した承認後のみ。`GET /pair/{id}` の 200 は `pending` | `approved` | `denied` のみで、`expired`／`discarded`（commitment・reveal の不一致、確認コード 3 回不一致を含む）は常に `410 AUT206`（同一内容の `reveal` 再送はべき等 `204`、別内容は破棄して `410 AUT206`）。確認コードは SHA-256 先頭 5 バイトのビッグエンディアン 40 ビット値を最上位ビットから 8 文字の Crockford Base32（`(v >> (35 - 5*i)) & 0x1F`）にしたもの。承認は `(pairing_id, code)` で指定し、不一致は `pairing_id` ごとに数える。`pending_pairing_max` 超過とペアリングのレート制限は `Retry-After` 付き `429 SYS801`、キュー満杯の拒否は IP 単位のいたずら判定に数えない。`pairing: "closed"` は新規 `POST /pair` だけを拒否し（`403 AUT205`）、既存ペアリングは継続する。`denied` や `410 AUT206` の後はペアリング状態を破棄し、新しい `node_key` で `POST /pair` をやり直す（少なくとも 5 秒待ち、`Retry-After` に従う）。
@@ -1028,6 +1042,7 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **ジョブ・排他ロック・承認（Wave 3）**: `exclusive` のロックキーは `(排他グループ, target_id ?? null)`。Server が主体で、競合ジョブは配送せずキューに残し、Node は競合する ack を `JOB503` で拒否します。`live: true` はストリーム全体にわたって `std.desktop.capture` を保持します。30 秒のアイドルリースはロック保持ジョブ自身の活動（`events`・`/content` チャンク・`/live` フレーム、heartbeat は除く）でのみリセットされ、失効するとロックを解放してジョブを `unknown` にします。`ack_within_sec`（1..300）は配送時から数え、期限まで再配送せず、遅れた ack は `409 JOB506 JOB_EXPIRED`、キャンセル済みジョブの ack は `409 JOB505 JOB_CANCELLED`（ack よりキャンセル優先）、`timeout_sec`（1..86400）は実行時間のみを数えます。`wait` は共通のロングポーリングパラメータです（§2）。`result.truncated` は Node 報告（Node が送り切らなかったイベント）で、Server の head-drop は `server_truncated`。`last_seq` が受信済みイベントを超える result は `409 JOB501` で拒否し、受理済み `last_seq` を超えるイベントも `409 JOB501` で拒否します。終了状態のエラー: `failed` は `error` 必須（タイムアウトは `JOB504` ＋ `output.timed_out`）、`cancelled` は `error.code = JOB505` 必須、`unknown` は `error` を省略。`type: "approval"` は `options`（allow と reject を各 1 以上）必須で `input_schema` を禁止、`type: "input"` は `input_schema` 必須で `options` を禁止、allow 選択肢の既定拒否規則は approval のみに適用。終了済み依頼への `DELETE` はべき等な `204`。
 - **Heartbeat・manifest・node info**: `heartbeat` は任意で `software`・`platform`・`elevated`・`features{}`・`limits{}`・`targets[]` を運び、`metrics.cpu_percent` は 0..100、`mem_used`/`mem_total` はバイト。`manifest_required: true` は直ちに完全な `PUT /manifest` を義務付け（送るまでジョブ不可）、承認状態は `GET /manifest` でポーリングする。manifest の `mounts[]` 項目は §7 に従う（`access` は `ro` | `rw` で `append` は削除、`allowed_mime` 既定 `["*/*"]`、`backend` 既定 `local`、`max_file_bytes` → `OPS719`、`supports_if_match` false → `OPS718`、`supports_symlinks` false → `OPS702`）。重なるマウントはセグメント単位の最長プレフィックスで解決。`targets[].operations[]`/`mounts[]` は target を絞り込み、可用性は heartbeat の `targets[]` で報告する（オフラインは `SYS804`）。`manifest_operation.resources[].type` の標準語彙は `path`・`process`・`screen`・`input`・`clipboard`・`device`・`model`・`network`（カスタム値は 3 プレフィックス規則）。`std.node.ping` の `time` は `rfc3339_utc` パターンを使い、`std.node.info` に任意で `elevated`・`session_id`・`dpi_awareness`・`capture_backends[]`・`features{}`・`limits{}` を追加。
 - **Wave 4 デスクトップ・ライブ・入力・クリップボード**: 座標空間は §12 が規範です。`std.input.send` の pixel `x/y` は対象キャプチャ `rect` 原点からの相対、`std.input.send_screen` の pixel `x/y` はキャプチャの `coord_space` の絶対座標、`monitor:<n>` は `std.desktop.monitors[].index` を指し、normalized は `rect.width/rect.height` に写像します（縮小画像ではない）。normalized は小数可（`input_action` の座標項目は `number`）。`capture_mode`/`actual_capture_mode` は既知値＋`^[a-z0-9_.-]+$` の実装定義名を受け付け、`actual_capture_mode` は単発結果とライブフレーム meta で必須、`capture_fallback_reason` は推奨語彙（`wgc_unsupported`, `wgc_denied`, `wgc_timeout`, ...）。スクリーンショットは明示 `format`（既定 `png`）を厳格に守り（無言フォールバックなし、`format: "auto"` は Node 選択可）、`quality` は jpeg/webp のみ、`webp` は任意（`OPS718`）、`max_width` は縦横比を保ち高品質フィルタ、明示形式で `max_bytes` に入らなければ `OPS719`。`capture_id` は入力時に取得済み rect と幾何検証し、60 秒は助言・300 秒が上限。要素は `parent_id`/`depth`、1 応答内で一意な `id`、`role` 語彙、`role` 完全一致・大小文字非区別と `name` 部分一致、0 件は空配列 200、無効要素は `enabled:false`、`capture_id` エコーと `coord_space` を追加。ウィンドウは `pid`/`created_at`、`move`/`resize` は外枠の仮想デスクトップ物理ピクセル、`force` は `close` のみ（`force: true` はプロセス強制終了）、`state` は操作後の状態。`element_id` は省略座標を要素中心で補完（スキーマ緩和。`element_id` 無しの `move`/drag は座標必須、座標なし `click` は現在のポインタ位置、要素は `window_id` 内で解決）。`canonical_key_names` は正規名のみでテンキー・ロック・printscreen・pause・menu を追加し、`key_name` が別名を持ちます。`key` は単一キーのみ。`scroll` は符号・単位・ポインタ位置規則を定義、`system_action` はプラットフォーム対応表付き（`ctrl_alt_del` は全プラットフォーム不可）。ライブは `fps` 既定 5・`max_frames` 任意、`Node-Frame-Seq` は 1 から、キャンセルは `/jobs`/`/events`、`stopped_reason` と結果状態の対応、平文 `Node-Frame-Meta` は 16 KiB 上限、配信中 `429 SYS801` は `Retry-After` を守って破棄または `SYS801` で終了。クリップボードは機密内容に `{text: "", sensitive: true}`、切り詰め時 `truncated` 必須、`charset` は `data_base64` のみ、`std.clipboard.set` は `bytes_written` 必須、`paste` の復元規則を定義。
+- **モデル生成ストリーミング・KVM 電源（Wave 5）**: `std.model.generate` を `stream: true` で使うとテキストは `model_delta` イベントでのみ届き（最終イベントが `finish_reason` を持ち、その後に何も続かない）、`result.output.text` は `seq` 順の全 `delta` 値の連結、`result.output.finish_reason` はその `finish_reason` と一致します。`text: ""` は有効（`minLength` なし）。キャンセルされたストリームは `state: "cancelled"` ＋ `JOB505`、`finish_reason: "cancelled"`、それまでに送った部分テキストで終了します。`std.kvm.power` は `cycle` を含む 5 アクションを列挙し、`boot_device` は `on`/`reset`/`cycle` のみ（`off`/`status` は `TRN101`）、`force: false` は有界の猶予期間（既定 10 秒・最大 30 秒）を待ち、結果の `state` は操作後の状態です（変化中は `transitioning` — `status` で再ポーリング）。
 
 ## 15. 相互運用性・適合性チェックリスト（独立実装向け）
 
@@ -1046,9 +1061,10 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **ジョブ・コンテンツ・承認**：`/pair/{id}`・`/jobs`・`/requests/{id}` の `?wait=` ロングポーリングを実装し、`ack_within_sec` は配送時から、`timeout_sec` は実行時間のみで計測し、排他ロックキー `(グループ, target_id ?? null)` を Server は競合ジョブを配送せず Node は競合する ack を `JOB503` で拒否することで守り、30 秒のロックリースはロック保持ジョブ自身の活動でのみリセットし、`result.truncated` は Node 報告のイベント未送信・Server の head-drop は `server_truncated` として扱い、連続受信済みイベントを超える `last_seq` の result は `409 JOB501` で拒否し、`cancelled` は `JOB505`、タイムアウトは `failed`＋`JOB504`＋`output.timed_out`、`unknown` は `error` なしで報告し、`options` は `type: "approval"` のみ（allow と reject を各 1 以上）、`input_schema` は `type: "input"` のみに送ること。
 - **ワイヤー層スキーマ検証**：エンドポイント送受信ペイロードは `protocol.json` の `wire_schemas.endpoints`（Draft 2020-12）で検証しつつ、前方互換性のため未知 JSON フィールドは無視します。
 - **デスクトップ・ライブ・入力・クリップボード（Wave 4）**：§12 の Wave 4 規範節を実装すること — `std.input.send` の pixel 座標は取得 `rect` 原点からの相対、`std.input.send_screen` は `coord_space` の絶対座標、normalized は `rect.width/rect.height` に写像。`actual_capture_mode` 必須と `capture_fallback_reason` 語彙。スクリーンショットの `format` 厳格性（`auto` は任意）、`quality` は jpeg/webp 用、`max_width` は縦横比維持、`max_bytes` は `OPS719`。要素 `id` の一意性、`parent_id`/`depth`、`role`/`name` フィルタ規則と 0 件時 200。`pid`/`created_at` によるウィンドウ同一性。`window` の `force` は `close` のみと操作後 `state`。`element_id` の中心補完は `window_id` 内で解決。正規キー＋`key_name` 別名（テンキー・ロック・printscreen・pause・menu）。`scroll` の符号・ノッチ・ポインタ規則。`system_action` 未対応は `OPS709`。ライブの既定（`fps` 5、`max_frames` 省略時は無制限）、seq は 1 から、キャンセルポーリング、`stopped_reason` と結果状態の対応、平文 `Node-Frame-Meta` 16 KiB、`429 SYS801` 対応。クリップボードは機密内容に `{text: "", sensitive: true}`、切り詰め時 `truncated` 必須、`charset` は `data_base64` のみ、`bytes_written` 必須。合計入力待機 60 秒超は `TRN101`。
+- **モデル生成ストリーミング・KVM 電源（Wave 5）**: `stream: true` ではテキストを `model_delta` イベントのみで送り、最終 `model_delta` に `finish_reason` を載せ、連結した全文と `finish_reason` を `result.output` に反映する。空の `text` を許容する。キャンセル時は停止し、部分テキストとともに `JOB505` ＋ `finish_reason: "cancelled"` を報告する。`std.kvm.power` は `on`/`reset`/`cycle` のみで `boot_device` を受け付け（それ以外は `TRN101`）、`force: false` の猶予待機を有界（既定 10 秒・最大 30 秒）にし、`transitioning` を含む操作後の `state` を報告する。
 
 
-## 16. v0.1 以降への予約
+## 16. v0.2 以降への予約
 
 - `/node/v0/streams`（WebRTC 音声/映像 P2P＋Server 中継フォールバック）
 - WebSocket トランスポートバインディング

@@ -28,6 +28,14 @@ Checks performed:
      semantics/identity, input action/key/scroll/system_action rules, live stream
      lifecycle and 429 handling, clipboard sensitivity agree across the JSON
      bundle and both specs.
+ 11. Wave 5 invariants: std.model.generate streaming semantics (finish_reason,
+     model_delta, result.output.text / finish_reason, empty text, cancellation)
+     and std.kvm.power (summary includes cycle, boot_device applicability,
+     graceful wait, result state) agree across the JSON bundle and both specs,
+     including the SPEC.ja.md parity clauses (#52).
+ 12. Version consistency: protocol.json, operations.json and errors.json carry
+     the same protocol version (major.minor) and release (vX.Y.Z), and the
+     README/SPEC headers reflect that release.
 """
 
 from __future__ import annotations
@@ -1113,6 +1121,229 @@ def validate_wave4_invariants(protocol, operations, errors, failures: list[str])
 
 
 
+def _schema_is_valid(schema, defs, instance) -> bool | None:
+    """Check one instance against a Draft 2020-12 schema (None when jsonschema is absent)."""
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:
+        return None
+    merged = dict(schema)
+    local_defs = schema.get("$defs") if isinstance(schema.get("$defs"), dict) else {}
+    if defs or local_defs:
+        merged["$defs"] = {**defs, **local_defs}
+    return Draft202012Validator(merged).is_valid(instance)
+
+
+def validate_version_consistency(protocol, operations, errors, failures: list[str]) -> None:
+    """protocol.json / operations.json / errors.json versions and doc headers stay in sync."""
+    if protocol is None:
+        return
+    major = protocol.get("protocol_major")
+    minor = protocol.get("protocol_minor")
+    patch = protocol.get("spec_patch")
+    for label, value in (("protocol_major", major), ("protocol_minor", minor), ("spec_patch", patch)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            failures.append(f"protocol.json: {label} must be a non-negative integer (got {value!r})")
+            return
+    wire = f"{major}.{minor}"
+    release = f"v{major}.{minor}.{patch}"
+    if protocol.get("spec_release") != release:
+        failures.append(
+            f"protocol.json: spec_release must be {release!r} for protocol {wire} "
+            f"(got {protocol.get('spec_release')!r})"
+        )
+    if protocol.get("base_path_template") != "/node/v{major}":
+        failures.append(
+            "protocol.json: base_path_template must stay '/node/v{major}' "
+            f"(got {protocol.get('base_path_template')!r})"
+        )
+    for name, doc in (("operations.json", operations), ("errors.json", errors)):
+        if doc is None:
+            continue
+        if doc.get("protocol_version") != wire:
+            failures.append(
+                f"{name}: protocol_version must be {wire!r} to match protocol.json "
+                f"(got {doc.get('protocol_version')!r})"
+            )
+        if doc.get("schema_version") != protocol.get("schema_version"):
+            failures.append(
+                f"{name}: schema_version must match protocol.json {protocol.get('schema_version')!r} "
+                f"(got {doc.get('schema_version')!r})"
+            )
+    doc_requirements = {
+        "README.md": [f"Release **`{release}`**", f"`Node-Protocol: {wire}`", f"release `{release}`"],
+        "README.ja.md": [f"リリース **`{release}`**", f"`Node-Protocol: {wire}`", f"リリース `{release}`"],
+        "SPEC.md": [
+            f"Release **{release}**",
+            f"(wire protocol `{wire}`",
+            f"for this release `Node-Protocol: {wire}`",
+            f"(currently `{major}`, `{minor}`, `{patch}` → wire `{wire}`, Release `{release}`)",
+        ],
+        "SPEC.ja.md": [
+            f"リリース **{release}**",
+            f"（ワイヤー版 `{wire}`",
+            f"本リリースは `Node-Protocol: {wire}`",
+            f"（現在 `{major}`, `{minor}`, `{patch}` → ワイヤー `{wire}`, Release `{release}`）",
+        ],
+    }
+    for doc_name, tokens in doc_requirements.items():
+        doc = ROOT / doc_name
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        for token in tokens:
+            if token not in text:
+                failures.append(
+                    f"{doc_name}: version token {token!r} is missing (must reflect {wire} / {release})"
+                )
+
+
+def validate_wave5_invariants(protocol, operations, errors, failures: list[str]) -> None:
+    """Wave 5: model generation streaming (#43), KVM power (#47), and JA parity (#52)."""
+    if protocol is not None and operations is not None:
+        wire = protocol.get("wire_schemas") or {}
+        defs = wire.get("$defs") or {}
+        o_defs = operations.get("$defs") or {}
+        ops = {op.get("name"): op for op in (operations.get("operations") or []) if isinstance(op, dict)}
+
+        # #43 protocol.json job_event (mirrored in operations.json)
+        je = defs.get("job_event") or {}
+        if o_defs.get("job_event") != je:
+            failures.append("operations.json: $defs/job_event differs from protocol.json wire_schemas.$defs/job_event")
+        jprops = je.get("properties") or {}
+        fr_desc = (jprops.get("finish_reason") or {}).get("description", "")
+        for token in ("final model_delta", "result.output.finish_reason", "cancelled"):
+            if token not in fr_desc:
+                failures.append(f"protocol.json: job_event.finish_reason must document {token!r}")
+        delta_desc = (jprops.get("delta") or {}).get("description", "")
+        for token in ("result.output.text", "empty string"):
+            if token not in delta_desc:
+                failures.append(f"protocol.json: job_event.delta must document {token!r}")
+
+        # #43 std.model.generate
+        mg = ops.get("std.model.generate") or {}
+        mg_in = mg.get("input_schema") or {}
+        stream = (mg_in.get("properties") or {}).get("stream") or {}
+        if stream.get("default") is not False:
+            failures.append("operations.json: std.model.generate.stream must default to false")
+        stream_desc = stream.get("description", "")
+        for token in ("model_delta", "concatenation", "finish_reason", "result.output.text"):
+            if token not in stream_desc:
+                failures.append(f"operations.json: std.model.generate.stream description must mention {token!r}")
+        mg_out = mg.get("output_schema") or {}
+        out_desc = mg_out.get("description", "")
+        for token in ("stream: true", "concatenation", "finish_reason", "cancelled", "error", "empty string"):
+            if token not in out_desc:
+                failures.append(
+                    f"operations.json: std.model.generate output_schema description must mention {token!r}"
+                )
+        out_props = mg_out.get("properties") or {}
+        text_desc = (out_props.get("text") or {}).get("description", "")
+        for token in ("empty string", "concatenation", "model_delta"):
+            if token not in text_desc:
+                failures.append(f"operations.json: std.model.generate output text description must mention {token!r}")
+        fr_out = (out_props.get("finish_reason") or {}).get("description", "")
+        for token in ("cancelled", "error", "model_delta"):
+            if token not in fr_out:
+                failures.append(
+                    f"operations.json: std.model.generate output finish_reason description must mention {token!r}"
+                )
+        if "minLength" in (out_props.get("text") or {}):
+            failures.append("operations.json: std.model.generate output text must allow the empty string (no minLength)")
+        if mg_out.get("anyOf") != [{"required": ["text"]}, {"required": ["finish_reason"]}]:
+            failures.append(
+                "operations.json: std.model.generate output_schema anyOf must accept text (no minLength) or finish_reason"
+            )
+        for instance, expect in (
+            ({"text": ""}, True),
+            ({"finish_reason": "stop"}, True),
+            ({"text": "", "finish_reason": "cancelled"}, True),
+            ({}, False),
+        ):
+            valid = _schema_is_valid(mg_out, o_defs, instance)
+            if valid is not None and valid != expect:
+                failures.append(
+                    "operations.json: std.model.generate output_schema must "
+                    f"{'accept' if expect else 'reject'} {instance!r}"
+                )
+
+        # #47 std.kvm.power
+        kvm = ops.get("std.kvm.power") or {}
+        kvm_summary = kvm.get("summary") or ""
+        kvm_summary_ja = kvm.get("summary_ja") or ""
+        for token in ("cycle", "on | off | reset | cycle | status"):
+            if token not in kvm_summary:
+                failures.append(f"operations.json: std.kvm.power summary must include {token!r}")
+        if "cycle" not in kvm_summary_ja:
+            failures.append("operations.json: std.kvm.power summary_ja must include 'cycle'")
+        kvm_in = kvm.get("input_schema") or {}
+        kvm_props = kvm_in.get("properties") or {}
+        if (kvm_props.get("action") or {}).get("enum") != ["on", "off", "reset", "cycle", "status"]:
+            failures.append("operations.json: std.kvm.power action enum must be [on, off, reset, cycle, status]")
+        bd_desc = (kvm_props.get("boot_device") or {}).get("description", "")
+        for token in ("on", "reset", "cycle", "off", "status", "TRN101"):
+            if token not in bd_desc:
+                failures.append(f"operations.json: std.kvm.power boot_device description must mention {token!r}")
+        force_desc = (kvm_props.get("force") or {}).get("description", "")
+        for token in ("graceful", "10", "30", "TRN101"):
+            if token not in force_desc:
+                failures.append(f"operations.json: std.kvm.power force description must mention {token!r}")
+        kvm_allof = json.dumps(kvm_in.get("allOf") or [], ensure_ascii=False)
+        if "boot_device" not in kvm_allof or '"on"' not in kvm_allof:
+            failures.append("operations.json: std.kvm.power allOf must restrict boot_device to on/reset/cycle")
+        for instance, expect in (
+            ({"action": "on", "boot_device": "pxe"}, True),
+            ({"action": "reset", "boot_device": "disk"}, True),
+            ({"action": "cycle", "boot_device": "bios"}, True),
+            ({"action": "off", "boot_device": "pxe"}, False),
+            ({"action": "status", "boot_device": "cd"}, False),
+            ({"action": "on", "force": True}, False),
+            ({"action": "status"}, True),
+        ):
+            valid = _schema_is_valid(kvm_in, o_defs, instance)
+            if valid is not None and valid != expect:
+                failures.append(
+                    f"operations.json: std.kvm.power input_schema must {'accept' if expect else 'reject'} {instance!r}"
+                )
+        kvm_out = kvm.get("output_schema") or {}
+        state_desc = ((kvm_out.get("properties") or {}).get("state") or {}).get("description", "")
+        for token in ("transitioning", "status", "after"):
+            if token not in state_desc:
+                failures.append(f"operations.json: std.kvm.power output state description must mention {token!r}")
+
+    # #52 and Wave 5 spec terms in both specs
+    doc_requirements = {
+        "SPEC.md": [
+            "### Model generation streaming semantics (normative)",
+            "### KVM power semantics (normative)",
+            "result.output.finish_reason",
+            "minLength",
+            "TRN101 INVALID_REQUEST",
+            "default 10 seconds, MUST NOT exceed 30 seconds",
+            "Model generation streaming & KVM power (Wave 5)",
+            "production use fails with `CRP301`/`CRP302` as applicable",
+        ],
+        "SPEC.ja.md": [
+            "### モデル生成ストリーミングの意味論（規範）",
+            "### KVM 電源の意味論（規範）",
+            "result.output.finish_reason",
+            "minLength",
+            "TRN101 INVALID_REQUEST",
+            "既定 10 秒、最大 30 秒",
+            "モデル生成ストリーミング・KVM 電源（Wave 5）",
+            "本番使用は該当する `CRP301`/`CRP302` で失敗",
+        ],
+    }
+    for doc_name, tokens in doc_requirements.items():
+        doc = ROOT / doc_name
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        for token in tokens:
+            if token not in text:
+                failures.append(f"{doc_name}: Wave 5 term {token!r} is missing")
+
+
 def validate_markdown_links(failures: list[str]) -> int:
     checked = 0
     for doc in DOC_FILES:
@@ -1175,6 +1406,8 @@ def main() -> int:
     validate_wave2_invariants(protocol, operations, errors, failures)
     validate_wave3_invariants(protocol, operations, errors, failures)
     validate_wave4_invariants(protocol, operations, errors, failures)
+    validate_wave5_invariants(protocol, operations, errors, failures)
+    validate_version_consistency(protocol, operations, errors, failures)
     link_count = validate_markdown_links(failures)
 
     if failures:

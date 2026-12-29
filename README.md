@@ -11,7 +11,7 @@
 
 > 📜 **Suzume Node Protocol** is an open, outbound-only protocol that lets any device or service—desktops, phones, KVM appliances, local LLMs, or microcontroller bridges—connect securely to a SuzumeMCP Server and advertise composable capabilities.
 >
-> Release **`v0.1.0`** (wire header `Node-Protocol: 0.1`, base path `/node/v0`).
+> Release **`v0.2.0`** (wire header `Node-Protocol: 0.2`, base path `/node/v0`).
 
 ## ✨ What is Suzume Node Protocol?
 
@@ -27,8 +27,8 @@
 | Surface | Format | This release |
 | :--- | :--- | :--- |
 | URL base path | `/node/v{major}` | `/node/v0` |
-| Wire header | `Node-Protocol: {major}.{minor}` | `Node-Protocol: 0.1` |
-| Spec tag / Release | `v{major}.{minor}.{patch}` | `v0.1.0` |
+| Wire header | `Node-Protocol: {major}.{minor}` | `Node-Protocol: 0.2` |
+| Spec tag / Release | `v{major}.{minor}.{patch}` | `v0.2.0` |
 
 - 🔒 Same-major minors are **backward-compatible** (features added, deprecations marked, deprecated features stay alive).
 - 💥 Breaking changes require a **new major** (e.g. `/node/v1`). Patch releases cover typos, clarifications, translations, or urgent security disables without changing wire compatibility.
@@ -39,7 +39,7 @@
 
 | File | Description |
 | :--- | :--- |
-| 📜 [`SPEC.md`](SPEC.md) | **English specification** (normative), release `v0.1.0` |
+| 📜 [`SPEC.md`](SPEC.md) | **English specification** (normative), release `v0.2.0` |
 | 📖 [`SPEC.ja.md`](SPEC.ja.md) | **Japanese specification** (companion translation) |
 | 🧭 [`protocol.json`](protocol.json) | Protocol version, base path template, transports, signature algorithms, E2EE suites, default limits, `disabled[]` kill-switch and `security_advisories[]` |
 | 🧩 [`operations.json`](operations.json) | All standard `std.*` operations with `status`, `since`, `risk`, `exclusive`, `idempotent`, `cancellable`, summaries and JSON Schemas |

@@ -2,10 +2,10 @@
   "schema_version": "0.1",
   "protocol": "Suzume Node Protocol",
   "protocol_major": 0,
-  "protocol_minor": 1,
+  "protocol_minor": 2,
   "spec_patch": 0,
   "release_status": "official",
-  "spec_release": "v0.1.0",
+  "spec_release": "v0.2.0",
   "spec_date": "2026-12-29",
   "base_path_template": "/node/v{major}",
   "wire_header": "Node-Protocol",
@@ -742,12 +742,12 @@
           },
           "delta": {
             "type": "string",
-            "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data or message on the same event). The concatenation of all delta values in seq order is the generated text reported in result.output."
+            "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data or message on the same event; an empty string is allowed, e.g. on a final cancelled event). The concatenation of all delta values in seq order is the generated text reported in result.output.text for std.model.generate (empty string when no delta was emitted)."
           },
           "finish_reason": {
             "type": "string",
             "minLength": 1,
-            "description": "type=\"model_delta\" only: non-empty reason (e.g. stop, length, content_filter, tool_calls) sent on the final model_delta event of a generation. Absent on intermediate deltas; no further model_delta follows an event carrying finish_reason."
+            "description": "type=\"model_delta\" only: non-empty reason (e.g. stop, length, content_filter, tool_calls, cancelled, error) sent on the final model_delta event of a generation. Absent on intermediate deltas; no further model_delta follows an event carrying finish_reason. For std.model.generate the final job result repeats it as result.output.finish_reason (cancelled on mid-stream cancellation, error on failure)."
           },
           "current": {
             "type": "number",

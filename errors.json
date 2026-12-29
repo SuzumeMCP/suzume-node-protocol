@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1",
   "protocol": "Suzume Node Protocol",
-  "protocol_version": "0.1",
+  "protocol_version": "0.2",
   "code_format": "^[A-Z]{3}[0-9]{3}$",
   "scope_values": [
     "http",
@@ -90,8 +90,8 @@
       "scope": "http",
       "retryable": false,
       "deprecated": false,
-      "description_en": "The Node-Protocol version or URL path is not supported. The error object includes supported_versions[] listing the versions the Server accepts (e.g. [\"0.1\"]). The Node negotiates via GET /.well-known/suzume-node and selects the highest mutually supported version.",
-      "description_ja": "Node-Protocol のバージョンまたは URL パスが対応していません。エラーオブジェクトに Server が受け付ける supported_versions[]（例: [\"0.1\"]）を含めます。Node は GET /.well-known/suzume-node で交渉し、相互対応する最も高いバージョンを選択してください。"
+      "description_en": "The Node-Protocol version or URL path is not supported. The error object includes supported_versions[] listing the versions the Server accepts (e.g. [\"0.2\"]). The Node negotiates via GET /.well-known/suzume-node and selects the highest mutually supported version.",
+      "description_ja": "Node-Protocol のバージョンまたは URL パスが対応していません。エラーオブジェクトに Server が受け付ける supported_versions[]（例: [\"0.2\"]）を含めます。Node は GET /.well-known/suzume-node で交渉し、相互対応する最も高いバージョンを選択してください。"
     },
     {
       "code": "TRN106",
