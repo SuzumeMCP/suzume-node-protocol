@@ -801,29 +801,34 @@
           "type": "string",
           "enum": [
             "ro",
-            "rw",
-            "append"
-          ]
+            "rw"
+          ],
+          "description": "Mount access mode. ro: read-only; any mutating std.fs.* operation (write, mkdir, move, delete) fails with OPS715. rw: full read/write (create, modify, delete, move within the mount). (The earlier, undefined \"append\" value is removed in this specification; access is ro or rw only.)"
         },
         "allowed_mime": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Optional MIME allow-list for files on this mount (case-insensitive type/subtype patterns with * wildcards, e.g. text/*, image/*, */*; parameters such as charset are ignored). Default when absent: [\"*/*\"] (all types allowed). Enforced on std.fs.write uploads (args.content.mime_type) and std.fs.read downloads; a disallowed type fails with OPS718."
         },
         "backend": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Optional implementation-defined storage backend identifier (e.g. \"local\", \"smb\", \"sftp\", \"virtual\"). Informational for Server UIs only; the Server MUST NOT depend on specific values. Default: \"local\"."
         },
         "max_file_bytes": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Optional maximum size of a single file on this mount in bytes; 0 or absent means no mount-specific limit (discovery content_max_bytes still applies). A std.fs.write that would exceed it and a std.fs.read of a file larger than it fail with OPS719."
         },
         "supports_if_match": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Optional: whether std.fs.write with if_mode=\"if_match\" is supported on this mount. Default: false. When false, if_mode=\"if_match\" fails with OPS718 UNSUPPORTED_PARAMETER."
         },
         "supports_symlinks": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Optional: whether symlinks/junctions exist or may be followed on this mount. Default: false. When false, any access that resolves through a symlink fails with OPS702 and no std.fs.* operation creates symlinks."
         }
       },
       "required": [
@@ -857,14 +862,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "description": "Optional allow-list of operation-name patterns exposed through this target (exact operation name or trailing-* glob, e.g. \"std.fs.*\"). Absent or empty: all operations in the Node manifest are available through the target. A job carrying this target_id may invoke only matching operations; a non-matching job is refused by the Server and rejected by the Node ack with OPS709."
         },
         "mounts": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "description": "Optional list of mount points available through this target; each value MUST equal a mount declared in manifest.mounts[]. Absent or empty: all manifest mounts. A job carrying this target_id may use only these mounts for std.fs.* args."
         }
       },
       "required": [
@@ -1145,6 +1152,48 @@
         "del"
       ],
       "description": "Canonical lowercase key names for key / key_down / key_up: modifiers (ctrl, shift, alt, meta), navigation (enter, escape, tab, backspace, delete, insert, space, up, down, left, right, home, end, page_up, page_down), function keys (f1..f24), alphanumeric (a..z, 0..9), punctuation (minus, equal, comma, period, slash, backslash, semicolon, quote, bracket_left, bracket_right, backquote). Accepted aliases: control->ctrl, super/win/cmd/command->meta, return->enter, esc->escape, del->delete. Unknown key names return OPS709 UNSUPPORTED_OPERATION."
+    },
+    "prefixed_name": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(?:std|dev)\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+$|^x\\.[a-z0-9_-]+(?:\\.[a-z0-9_-]+){2,}$",
+      "description": "3-prefix identifier (std.*, dev.*, or x.<reverse-domain>.<action> with >=4 dot-separated segments, e.g. x.dev.google.action)."
+    },
+    "feature_flags": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/prefixed_name"
+      },
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "description": "Boolean capability/feature map. Keys follow the 3-prefix naming rule (std.*, dev.*, x.*; e.g. std.input.overlay). Standard flag: std.input.overlay = the Node can visibly display the actor.overlay indicator; when it is false or absent, std.input.send with actor.overlay=true fails closed (OPS709)."
+    },
+    "node_limits": {
+      "type": "object",
+      "description": "Node-side limits declared by the Node (manifest.limits and heartbeat.limits). All optional; when absent, the discovery limits / protocol default_limits apply.",
+      "properties": {
+        "content_max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum plaintext size of one /content transfer the Node accepts or produces."
+        },
+        "chunk_max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum plaintext bytes per /content chunk the Node accepts."
+        },
+        "frame_max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum live frame size the Node sends or accepts."
+        },
+        "screenshot_max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum encoded screenshot size the Node produces; a larger max_bytes request fails with OPS719."
+        }
+      }
     }
   },
   "operations": [
@@ -1169,7 +1218,9 @@
         "properties": {
           "time": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$",
+            "description": "Node's current time in RFC 3339 UTC (same rfc3339_utc pattern as protocol.json)."
           }
         },
         "required": [
@@ -1187,8 +1238,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": false,
-      "summary": "Return runtime Node environment info (OS, arch, timezone, default_charset, supported_charsets, software).",
-      "summary_ja": "Node の実行環境情報（OS・arch・timezone・既定文字コード・対応文字コード一覧・software）を返す。",
+      "summary": "Return runtime Node environment info (os, arch, hostname, timezone, default_charset, supported_charsets, software) plus runtime capability fields: elevated, session_id, dpi_awareness, capture_backends, features, limits.",
+      "summary_ja": "Node の実行環境情報（os・arch・hostname・timezone・既定文字コード・対応文字コード一覧・software）に加え、実行時の機能項目（elevated・session_id・dpi_awareness・capture_backends・features・limits）を返す。",
       "input_schema": {
         "type": "object",
         "properties": {}
@@ -1219,6 +1270,39 @@
           },
           "software": {
             "type": "string"
+          },
+          "elevated": {
+            "type": "boolean",
+            "description": "True when the Node process currently runs with elevated/administrator privileges."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Opaque OS session identifier of the desktop session the Node runs in (e.g. Windows session id)."
+          },
+          "dpi_awareness": {
+            "type": "string",
+            "enum": [
+              "per_monitor_v2",
+              "per_monitor",
+              "system",
+              "unaware"
+            ],
+            "description": "Process DPI awareness (Windows/Win32); omitted on platforms without DPI awareness."
+          },
+          "capture_backends": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Capture backends available for std.desktop.screenshot (e.g. wgc, gdi, screencapturekit, pipewire, xshm, mediaprojection, replaykit, v4l2, ipmi, framebuffer)."
+          },
+          "features": {
+            "$ref": "#/$defs/feature_flags",
+            "description": "Node capability flags (e.g. std.input.overlay = actor overlay indicator can be shown)."
+          },
+          "limits": {
+            "$ref": "#/$defs/node_limits",
+            "description": "Node-side limits (e.g. screenshot_max_bytes, content_max_bytes)."
           }
         },
         "required": [

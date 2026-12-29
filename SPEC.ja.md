@@ -107,7 +107,7 @@ RFC 準拠を保ちつつ **Shift-JIS / CP932 / EUC-JP / ISO-2022-JP / UTF-16LE 
 | `GET/PUT /node/v0/e2ee` | 準備 | E2EE 対応・ポリシー・鍵のネゴシエーション |
 | `POST /node/v0/ping` | 準備 | 疎通・時計ずれ確認 |
 | `POST /node/v0/heartbeat` | 本番 | 生存確認・状態・設定 |
-| `PUT /node/v0/manifest` | 本番 | 操作・マウント・target・doc の申告 |
+| `GET/PUT /node/v0/manifest` | 本番 | 操作・マウント・target・doc の申告／承認状態の取得 |
 | `GET /node/v0/jobs` | 本番 | ジョブ・キャンセルの取得 |
 | `POST /node/v0/jobs/{id}/ack` | 本番 | ジョブの引き受け／拒否 |
 | `POST /node/v0/jobs/{id}/events` | 本番 | 出力ストリーム・進捗 |
@@ -126,7 +126,7 @@ WebSocket トランスポートと汎用 `io` チャンネルは **v0.1 以降�
 フロー: `discovery → pair → reveal → 人がコード確認・承認 → e2ee → heartbeat & manifest → jobs`。
 鍵は ECDSA P-256（公開鍵は JWK、`keyid` は RFC 7638 thumbprint）。秘密鍵は所有者の外に出しません。
 
-ペアリング状態遷移: `committed → revealed → approved | denied | expired | discarded`。
+ペアリング状態遷移: `committed → revealed → approved | denied | expired | discarded`。`GET /pair/{id}` の 200 応答の status として返るのは `pending`・`approved`・`denied` のみで、`expired` や `discarded` のペアリングは状態本文を返さず常に `410 AUT206` を返します（下記 `GET /node/v0/pair/{id}` 参照）。
 
 ### GET /.well-known/suzume-node
 
@@ -201,7 +201,7 @@ Node は commitment のみ送信する（`node_commit` ＝ RFC 8785 JCS `{"node_
 }
 ```
 
-`201`（Server が署名。`server_nonce` は 32 バイト乱数、パディングなし base64url）:
+`201`（この本文に入っている `server_key` 自身で署名。`server_nonce` は 32 バイト乱数、パディングなし base64url）:
 
 ```json
 {
@@ -212,9 +212,21 @@ Node は commitment のみ送信する（`node_commit` ＝ RFC 8785 JCS `{"node_
 }
 ```
 
+#### 初期の信頼の錨 — `201` 応答の検証（MUST）
+
+Node はまだピン留め済みの鍵を持たないため、`201` 応答は**この本文に入っている `server_key` 自身による自己署名**です（`keyid` = その `server_key` の RFC 7638 thumbprint。`created`・`nonce`・応答の対象コンポーネントは §4 に従いますが、`POST /pair` リクエストが未署名なので `"signature";req;key="sig1"` は省略されます）。`pairing_id`・`server_key`・`server_nonce`・`expires_in` を受け入れる前に、Node は以下を**しなければなりません（MUST）**:
+
+1. `keyid` が本文の `server_key` の RFC 7638 thumbprint と一致することを確かめ、その `server_key` で応答署名を検証し、§4 に従って `created`（±60 秒）と応答 `nonce` を検査する。署名が無いか検証に失敗したら、Node は応答を破棄し（何もピン留めせず、`reveal` にも進まない）、必要なら新しいリクエストで `POST /pair` を再試行してよい。
+2. 人が確認コードを確認するまでは、検証済みの鍵も未信頼（trust-on-first-use）として扱う。確認コードはこの正確な `server_key` を `pairing_id`・`node_key`・`node_nonce`・`server_nonce` とともにハッシュするため、Node は自身が検証したのと同じ `server_key` でコードを計算し、人が確認した鍵以外の鍵をピン留めしてはなりません（MUST NOT）。
+3. `server_key` をピン留めするのは、`GET /pair/{id}` が同じ `server_key` で署名された 200 `approved` を返した後（§4 で検証）のみとする。ピン留め後は、すべての応答をその鍵（またはその鍵が配布した `next_server_key` — 下記「Node ライフサイクル・失効・復旧」）で検証しなければなりません（MUST）。
+
+`201` の署名検証に失敗した場合、そのペアリング試行は失敗です: 何もピン留めされず、`node_key` も結び付かず、`reveal` は送られません。
+
 ### POST /node/v0/pair/{id}/reveal
 
-Node は新しい `node_key` で署名する。Server は署名と `node_commit` を検証し、`204` を返す。不一致時はペアリングを破棄する（以後 `AUT206`）。
+Node は新しい `node_key` で署名する。Server は署名と `node_commit` を検証し、`204` を返す。`node_key`/`node_nonce` が `node_commit` と一致しない `reveal` はペアリングを破棄し、その場で **`410 AUT206`** を返します（以降のアクセスもすべて `410 AUT206`）。
+
+**`reveal` の再送（べき等）**: 同じ `pairing_id` に対して同一の `node_key` と `node_nonce`（有効な署名）で `reveal` を送り直した場合、状態を変えずに `204` を返さなければなりません（MUST）。有効期限や確認コードの不一致回数はリセットされません。**別の内容**の 2 回目の `reveal` は不一致としてペアリングを破棄します（`410 AUT206`）。ペアリングが終端（`approved` または `denied`）に達した後の `reveal` は `410 AUT206` を返します。
 
 ```json
 {
@@ -225,9 +237,11 @@ Node は新しい `node_key` で署名する。Server は署名と `node_commit`
 
 ### 確認コード（Confirmation Code）
 
-RFC 8785 JCS `{pairing_id, node_key, node_nonce, server_key, server_nonce}` の SHA-256 を計算し、先頭 40 ビットを **Crockford Base32**（8 文字、`XXXX-XXXX` 形式。`I`/`L`/`O`/`U` を除外、`0`/`1` あり、入力時は `I`/`L→1`, `O→0` に正規化）で符号化する。Node と Server の双方が独立に計算・表示し、**人の目視による完全一致でのみ承認を許可する（MUST）**。
+RFC 8785 JCS `{pairing_id, node_key, node_nonce, server_key, server_nonce}` の SHA-256 を計算し、**ダイジェスト先頭 40 ビットを最上位ビットから**取ります: ダイジェストの先頭 5 バイト `d[0..4]` を 1 つのビッグエンディアン 40 ビット値 `v = (d[0]<<32) | (d[1]<<24) | (d[2]<<16) | (d[3]<<8) | d[4]` とし、上位の 5 ビット組から順に 8 文字の **Crockford Base32** を出します: `ch = ALPHABET[(v >> (35 - 5*i)) & 0x1F]`（`i = 0..7`）。`ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"`（`I`/`L`/`O`/`U` を除外、`0`/`1` あり、入力時は `I`/`L→1`・`O→0` に正規化）。表示は `XXXX-XXXX` 形式（先頭 4 文字、ハイフン、後ろ 4 文字）。40 ビットは 8×5 ビットで割り切れるためパディングはありません。Node と Server の双方が独立に計算・表示し、**人の目視による完全一致でのみ承認を許可する（MUST）**。
 
-**不一致ロックアウト（MUST）**: Server は `pairing_id` ごとに確認コードの不一致回数をカウントする。**3 回不一致**となった時点で即座に `discarded` へ遷移し、以降のアクセスはすべて **`410 AUT206`** を返す。
+**承認は `(pairing_id, code)` で指定する（MUST）**: 人は承認するペアリングの `pairing_id` と確認コードを一緒に提出します（例: 管理 UI に承認待ちペアリングを一覧表示し、選択した `pairing_id` に対して確認コードを照合する）。Server はコードだけのグローバル検索を受け付けてはならず（MUST NOT）、その正確な `pairing_id` に対して一致判定と不一致回数の加算を行わなければなりません（MUST）。
+
+**不一致ロックアウト（MUST）**: Server は `pairing_id` ごとに確認コードの不一致回数をカウントします（拒否された `(pairing_id, code)` の提出ごとに、そのペアリングのカウンタを 1 増やす）。**3 回不一致**となった時点で即座に `discarded` へ遷移し、以降のその `pairing_id` へのアクセス（`GET /pair/{id}`・`reveal`・承認）はすべて **`410 AUT206`** を返します。
 
 ### GET /node/v0/pair/{id}?wait=30
 
@@ -237,18 +251,37 @@ RFC 8785 JCS `{pairing_id, node_key, node_nonce, server_key, server_nonce}` の 
 {"status": "approved", "node_id": "n_..."}
 ```
 
-`status`: `pending` | `approved` | `denied` | `expired`。承認時、Node は `server_key` を固定（pin）し、Server は `node_key` の thumbprint を `node_id` に恒久紐付けする。
+`status`: `pending` | `approved` | `denied`（200 本文に `expired` / `discarded` という値は存在しません）。
+
+- `pending`: 人の判断待ち。Node はポーリングを続けます（`wait` は `poll_wait_sec` まで）。
+- `approved`: 終端。`node_id` を伴う。Node は `server_key`（`POST /pair` で検証し、確認コードで人が確認したのと同じ鍵）をピン留めし、Server は `node_key` の thumbprint を `node_id` に恒久紐付けする。
+- `denied`: 終端。Node はペアリング状態（候補の `node_key`・`node_nonce` を含む）を破棄し、その `pairing_id` を再利用してはならず（MUST NOT）、新しく生成した `node_key`・`node_nonce` で `POST /pair` をやり直してよい。新しい `POST /pair` の前に少なくとも 5 秒待つことを推奨（SHOULD）し、`429 SYS801` の `Retry-After` には従わなければなりません（MUST）。
+- **期限切れ／破棄（expired / discarded）**: 200 の status としては返らない。期限切れや破棄済みのペアリングへの `GET /pair/{id}` はすべて **`410 AUT206`** を返す。`410 AUT206` を受けた Node はペアリング状態を破棄し、同じ `pairing_id` を再試行してはならない（MUST NOT）。同じバックオフ規則で新しい `node_key`/`node_nonce` の `POST /pair` をやり直してよい。
+- **`403 AUT205`（`pairing: "closed"`）**: discovery が再び `pairing: "approval"` を返すまで、Node は `POST /pair` を試みてはなりません（MUST NOT）。
+- `reveal` 前の `GET /pair/{id}` は `401 AUT201`（§14）。
 
 ### GET/PUT /node/v0/keys
 
-- `GET`: `{"server_key": ..., "next_server_key": null}`（現行 `server_key` で署名）。サーバー鍵ローテーション中は切替前に `next_server_key` を配布する。
-- `PUT`: `{"node_key": ...}`。旧鍵（`sig1`）と新鍵（`sig2`）の**二重署名必須（MUST）**。同一鍵や他 `node_id` に紐付け済みの鍵は拒否（`409 TRN107`）。どちらかの署名が不正なら `401 AUT202`、`sig1`・`sig2` のどちらかで `nonce` が再利用されていれば `401 AUT203 SIGNATURE_REPLAY`（§14）。成功時は `204`。管理者はいつでも任意の Node を失効可能。
+- `GET`: `{"server_key": ..., "next_server_key": null}`（現行 `server_key` で署名）。サーバー鍵ローテーション中は切替前に `next_server_key` を配布する（下記「サーバー鍵ローテーションと `next_server_key`」参照）。
+- `PUT`: `{"node_key": ...}`。旧鍵（`sig1`）と新鍵（`sig2`）の**二重署名必須（MUST）**。同一鍵や他の `node_id`（失効済み `node_id` を含む）に紐付け済みの鍵は拒否（`409 TRN107`）。どちらかの署名が不正なら `401 AUT202`、`sig1`・`sig2` のどちらかで `nonce` が再利用されていれば `401 AUT203 SIGNATURE_REPLAY`（§14）。成功時は `204`。応答は現行の `server_key` が署名し `sig1` をバインドする（§4）。管理者はいつでも任意の Node を失効可能。
 
-### いたずら対策（MUST）
+#### Node ライフサイクル・失効・復旧（MUST）
 
-- IP ごと・全体のレート制限、承認待ちキュー上限（サーバー設定可、既定 `128`）、期限切れの自動削除。
+- **失効（`AUT201`）**: 管理者はいつでも任意の Node を失効させられます。以降 Server は、その `node_key` で署名されたすべてのリクエスト（`PUT /keys` を含む）に `401 AUT201`（現行 `server_key` で署名）を返します。検証済みの `AUT201` を受けた Node は MUST で: 新規ジョブの受け入れを止め実行中のジョブを終了または報告し（再試行しない）、保存済みの `node_key`・`e2ee_key`・キャッシュ済みのペアリング／`server_key` 状態を削除し、未ペアリング状態に入る。失効した鍵で再試行してはならない（MUST NOT）。復帰するには**新しい `node_key`** を生成し、`POST /pair` → `reveal` → 人の確認コード確認をやり直す MUST。ペアリング成功ごとに**新しい `node_id`** が作られ、失効した `node_id` と鍵 thumbprint は二度と再有効化・再紐付けされません（失効鍵での `PUT /keys` は `401 AUT201`、失効鍵をコミットする `reveal` は `409 TRN107`）。管理者は新しい `node_id` に権限を付け直します。旧記録は監査用に残ります。
+- **秘密鍵の紛失／新しいマシン**: `node_key` を失った Node は `PUT /keys`（旧鍵による二重署名が必要）を行えず、既存の `node_id` の鍵を差し替えるプロトコル手順は**ありません**。復旧は失効＋再ペアリングです: 管理者が旧 `node_id` を失効・削除し、Node は新しい `node_key` で新しい同一性（新しい `node_id`）としてペアリングします。管理者は管理 UI で新しい `node_id` に権限を複製してよい（MAY）が、同一性の変更は必ず人の確認コードを通ります。
+- **鍵漏えい／ローテーション失敗**: 旧鍵の漏えいが疑われる場合、管理者はまず `node_id` を失効させます。失効した鍵では `PUT /keys` を完了できません（`401 AUT201`）。`PUT /keys` が失敗した場合（`401 AUT201`/`AUT202`/`AUT203`、`409 TRN107`）Node は以前の状態のままです: Server がまだ受け付ける間だけ既存の `node_key` を使い続け、受け付けられなくなったら上記の失効フローに従います。
+- **サーバー鍵ローテーションと `next_server_key` の切替**: `next_server_key` は現行の `server_key` で署名された応答（例: `GET /keys`。任意の署名付き応答に含めてもよい）の中でのみ配布されます。Node はまずその応答を現行 `server_key` で検証し、次に `next_server_key` を「認可済みだが未使用の Server 鍵」として記憶しなければなりません（MUST）。以後は `keyid` が現行 `server_key` **または**その `next_server_key` のどちらかである応答署名だけを受け入れ、それ以外は拒否します。`next_server_key` で署名された応答が届いたら、Node は MUST でこれを昇格させます: `server_key := next_server_key` とし、`next_server_key` を空にし、両方を永続化して新しい現行鍵で検証を続けます。昇格までは旧 `server_key` も有効です。配布手順を飛ばしたローテーションは未知の `keyid` となり検証失敗として拒否されます（§4）。Node はその場合あらためて `GET /keys` を呼んで鍵を学んでよい（応答は新しい現行鍵で署名される）。Node は再接続後に `GET /keys` を更新することを推奨します（SHOULD）。
+- **`e2ee_key` ローテーションの猶予期間**: ピアが新しい `e2ee_key` を公開した（`PUT /e2ee`）とき、各ピアはその公開時点から既定 **300 秒**の猶予期間、直前の `e2ee_key` を進行中リクエストの復号用に保持しなければなりません（MUST）。猶予期間を過ぎた古い `kid` だけが `409 CRP304` を返し（`PUT /node/v0/e2ee` を誘発）、ピアは相手の最新の `e2ee_key` を入手したら速やかにそれで暗号化することを推奨します（SHOULD）。
+
+### いたずら対策とペアリング時のエラー応答（MUST）
+
+- ペアリング系エンドポイント（`POST /pair`、`POST /pair/{id}/reveal`、`GET /pair/{id}`）に IP ごと・全体のレート制限を適用します。レート制限超過時は `Retry-After` ヘッダー（秒。存在する場合は応答署名で保護）付きの **`429 SYS801 RATE_LIMITED`** を返します。ペアリングのレート制限のエラーコードはこれ一つだけです。
+- **承認待ちペアリングキューの上限**: 承認待ち（pending／revealed）のペアリングは同時に `pending_pairing_max`（サーバー設定可、既定 `128`）件までです — `POST /pair` が作るペアリング 1 件につき 1 枠で、`GET /pair/{id}` のロングポーリングや `reveal` は追加の枠を消費しません。キューが満杯のとき `POST /pair` は `Retry-After` 付きの **`429 SYS801`** を返します（Server は最も早く期限切れになる待機ペアリングの残り時間以上を設定するとよい）。キュー満杯の拒否は容量の応答であり、IP 単位のいたずら判定や利用停止には**数えてはならない（MUST NOT）**。
+- **期限切れの掃除**: 期限切れペアリングは自動的に削除され枠を解放します。削除済みの `pairing_id` へのアクセスは `410 AUT206` を返します（期限切れと区別しません）。
+- **`pairing: "closed"`**: `POST /pair` は `403 AUT205`。すでに作成済みのペアリングは通常のライフサイクル（`reveal`・`GET /pair/{id}` ポーリング・承認／拒否・期限切れ）を続け、新規受付停止の影響を受けません。
 - 署名前リクエスト本文上限: **4 KiB**。
 - `name`: 最大 **64 UTF-8 ルーン（文字）**、制御文字禁止。
+- 確認コードの不一致ロックアウト（`pairing_id` ごとに 3 回）はレート制限とは独立で、同じ試行に両方が適用され得ます。
 
 ## 4. HTTP メッセージ署名
 
@@ -289,6 +322,7 @@ Signature: sig1=:...:
 - `nonce`: すべての応答に必須。16 バイト以上の乱数（パディングなし base64url、最大 128 文字）で、Server の `keyid` ごとにリプレイウィンドウ（最低 180 秒保持、上限付き破棄）内で一意。Node は `keyid` ごとに応答 nonce を追跡し、既に見た nonce の応答（リプレイ応答）を拒否しなければなりません（MUST）。
 - カバーするコンポーネントは上表の応答行と同じで、署名付きリクエストに対しては `"signature";req;key="sig1"`（元リクエスト署名）を含む。これが応答を 1 つのリクエストに結び付けるため、Node はこの紐付けを検証しなければなりません（MUST）。
 - `PUT /keys`: 応答は現行の `server_key` が署名し（Node の旧鍵・新鍵ではない）、`"signature";req;key="sig1"` で旧鍵のリクエスト署名 `sig1` をバインドします。
+- `POST /pair` `201`: 応答は自らの本文に入っている `server_key` で署名されます（自己署名の trust-on-first-use。`keyid` = その `server_key` の thumbprint）。リクエストが未署名のため `"signature";req;key="sig1"` コンポーネントは**ありません**。Node は使う前に本文の `server_key` で検証しなければならず（MUST）、ピン留めするのは承認後だけです（§3「初期の信頼の錨」）。
 - Node は応答本文を使う前に、`@status`、`content-digest`（存在時）、`created`、`nonce`、`keyid`、署名を検証しなければなりません（MUST）。未署名または検証できない応答は検証失敗として拒否し、本文に基づく処理を行わず、通信障害として扱います（新しいリクエスト nonce で通常のバックオフ内に再試行してよい）。
 
 ## 5. エンドツーエンド暗号化（E2EE）
@@ -358,7 +392,7 @@ Node と Server 間のペイロードを暗号化します（Server は復号可
   - **リクエスト**: `method`, `@authority`, `path+query`, `sig keyid`, `nonce`, `node-e2ee`, `node-range`（なければ空）, `content-range`（なければ空）。
   - **応答**: `status`, `method`, `path+query`, `server keyid`, `original request nonce`, `node-e2ee`, `node-range`（応答の `Node-Range` 値。なければ空）。
 - **暗号化してから署名する。** 空本文（`GET`, `204`）は暗号化しない。
-- 鍵ローテーション: 進行中リクエスト復号のため直前の `e2ee_key` を短時間保持推奨。猶予外の古い `kid` は `409 CRP304`（`PUT /node/v0/e2ee` を誘発）。
+- 鍵ローテーション: 各ピアは新しい鍵の公開後、既定 **300 秒**の猶予期間、進行中リクエストの復号用に直前の `e2ee_key` を保持しなければなりません（MUST）。猶予期間を過ぎた古い `kid` は `409 CRP304`（`PUT /node/v0/e2ee` を誘発、§3）。
 - サイズ上限（`chunk_max_bytes`, `frame_max_bytes`）は +81 バイトの HPKE オーバーヘッド前の**平文サイズ**に適用。
 
 ## 6. Ping/Pong & Heartbeat
@@ -376,6 +410,12 @@ Node と Server 間のペイロードを暗号化します（Server は復号可
   "stopped": false,
   "manifest_hash": "sha256:...",
   "running_jobs": ["j_1"],
+  "software": "suzume-node/0.2.0",
+  "platform": "windows/amd64",
+  "elevated": true,
+  "features": {"std.input.overlay": true},
+  "limits": {"screenshot_max_bytes": 20971520, "content_max_bytes": 1073741824},
+  "targets": [{"id": "esp32-lab-1", "online": true}],
   "metrics": {"cpu_percent": 12.5, "mem_used": 4200000000, "mem_total": 17000000000}
 }
 ```
@@ -396,6 +436,9 @@ Node と Server 間のペイロードを暗号化します（Server は復号可
 - 停止中は新規ジョブを開始してはならない（**MUST**）。
 - `offline_stop_sec` 超過で通信途絶時、デスクトップ／ハードウェア制御操作を停止必須（**MUST**）。
 - クライアント HTTP poll タイムアウトは `poll_wait_sec` より長くする（例: `poll_wait_sec + 15s = 45s`）。
+- **リクエスト項目**（`stopped` 以外はすべて任意）: `software`（`suzume-node/0.2.0` 形式の版数文字列。毎回送ることを推奨 SHOULD、セルフアップデートで変わったときは必須 MUST）、`platform`（`<os>/<arch>`）、`elevated`（Node プロセスが管理者／root 権限で動いているとき true。Server が `std.shell.exec` の `elevated: false` を判断する材料）、`features{}`（boolean の機能マップ。キーは 3 プレフィックス規則。標準フラグ `std.input.overlay` = Node が `actor.overlay` 表示を目に見える形で出せる）、`limits{}`（Node 側上限、§7）、`targets[]`（manifest の各 target の可用性 `[{"id", "online"}]`。online として報告されない target はオフライン扱いで、その target へのジョブは `SYS804`）。
+- **`metrics` の単位**: `cpu_percent` は `0..100`（CPU 全体に対する割合。コア数の 100 倍にはしない）。`mem_used` と `mem_total` は **バイト**（整数）で KiB ではない。
+- **`manifest_required: true`**: Server がこの Node の使える manifest を持っていない（未受信、または Server 側状態の消失）。Node は次の heartbeat までに完全な `PUT /node/v0/manifest` を直ちに送らなければならず（MUST）、送るまでジョブを引き受けてはなりません（MUST NOT）。ジョブやタイマーを待ってはならない。操作・doc の承認状態のポーリングは `GET /node/v0/manifest`（§7）で行い、`manifest_required` はそれを示すフラグではありません。
 - **`security_reload: true`**: `disabled[]` やアドバイザリ更新。Node は `GET /.well-known/suzume-node`、および `signed_bundle` が示す署名済みバンドルとその署名を再取得して検証し（§3）、検証済みキルスイッチを再適用（無効化操作を `AUT205` で既定拒否）し、信頼情報を更新しなければなりません（**MUST**）。検証に失敗した場合、直前の検証済み `disabled[]` が有効なまま残ります（スティッキー・キルスイッチ）。
 - **`protocol_reload: true`**: 広告バージョン・トランスポート・署名アルゴリズム・E2EE スイート・実験機能の更新。Node は discovery を再取得して必要に応じて再ネゴシエーション必須（**MUST**）。両フラグとも既定 `false`。
 
@@ -403,14 +446,14 @@ Server から Node への能動疎通確認はジョブ操作 `std.node.ping` �
 
 ## 7. Manifest（操作・マウント・target・隔離 doc）
 
-### PUT /node/v0/manifest
+### GET/PUT /node/v0/manifest
 
-manifest 全体をアトミックに置換する。`manifest_hash` は RFC 8785 JCS 正規化後の SHA-256。
+`PUT` は manifest 全体をアトミックに置換する。`GET /node/v0/manifest` は `PUT` 応答と同じ状態文書（`manifest_hash`・`operations[]`・`docs[]` の `approved | pending | rejected`）を返すため、Node は manifest を再送せずに承認／拒否状態をポーリングできます。`manifest_hash` は RFC 8785 JCS 正規化後の SHA-256。
 
 ```json
 {
   "targets": [
-    {"id": "esp32-lab-1", "title": "Lab Sensor", "tags": ["mcu", "ble"]}
+    {"id": "esp32-lab-1", "title": "Lab Sensor", "tags": ["mcu", "ble"], "operations": ["std.node.*", "std.fs.stat"], "mounts": ["/"]}
   ],
   "mounts": [
     {
@@ -419,9 +462,14 @@ manifest 全体をアトミックに置換する。`manifest_hash` は RFC 8785 
       "case_sensitive": false,
       "access": "rw",
       "allowed_mime": ["*/*"],
-      "backend": "local"
+      "backend": "local",
+      "max_file_bytes": 1073741824,
+      "supports_if_match": false,
+      "supports_symlinks": false
     }
   ],
+  "features": {"std.input.overlay": true},
+  "limits": {"screenshot_max_bytes": 20971520, "content_max_bytes": 1073741824},
   "operations": [
     {
       "name": "std.fs.read",
@@ -452,14 +500,31 @@ manifest 全体をアトミックに置換する。`manifest_hash` は RFC 8785 
 }
 ```
 
-- `status`: `approved` | `pending` | `rejected`。未承認操作は実行されない。操作定義が変わると `pending` に戻る。
+- `status`: `approved` | `pending` | `rejected`。未承認操作は実行されない。操作定義が変わると `pending` に戻る。現在の状態は `GET /node/v0/manifest`（PUT 応答と同じ形式）でポーリングする。
 - `risk`: `read` | `write` | `destructive`（参考値。認可は Server が握る）。
 - **命名**: 3 プレフィックスのみ（`std.` / `dev.` / `x.`）。文字は小文字 `[a-z0-9._-]`、空セグメント禁止、128 文字以内、`x.` は 4 セグメント以上。§1.5 参照。
-- **`mounts[]`**: 統一 POSIX マッピングと `std.fs.*` の `path_mode` 契約に必要。認可・大小文字比較は `path_style` と `case_sensitive` に従いネイティブ実パスで実行必須（**MUST**）。
-- **`targets[]`**（任意）: 別プロトコル層を増やさず配下の論理子機器（マイコン等）を申告。
+- **`mounts[]`**: 統一 POSIX マッピングと `std.fs.*` の `path_mode` 契約に必要。認可・大小文字比較は `path_style` と `case_sensitive` に従いネイティブ実パスで実行必須（**MUST**）。各マウントの項目:
+  - `mount`（必須）: POSIX 仮想マウント点（`/`・`/c`・`/photos`）、パターン `^/(?:[a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*)?$`。`mount` の値は 1 つの manifest 内で一意でなければならない（重複は `400 TRN101` で拒否）。
+  - `path_style`（必須）: `windows` | `posix` | `virtual_root`、`case_sensitive`（必須）: boolean。
+  - `access`（必須）: `ro` | `rw` のみ。`ro`: 読み取り専用 — そのマウントへの書き込み系 `std.fs.*` 操作（`write`・`mkdir`・`move`・`delete`）は `OPS715 OS_ACCESS_DENIED` で失敗する。`rw`: マウント内の作成・変更・削除・移動が可能（各操作の規則に従う）。未定義だった `append` 値は削除しました。
+  - `allowed_mime[]`（任意）: そのマウント上のファイルに対する MIME 許可リスト（`*` ワイルドカード付きの大文字小文字非依存 type/subtype パターン、`text/*`・`image/*`・`*/*`。`charset` などのパラメータは無視）。省略時は `["*/*"]`（全型許可）。`std.fs.write` のアップロード（`args.content.mime_type`）と `std.fs.read` のダウンロードで強制し、許可外の型は `OPS718 UNSUPPORTED_PARAMETER` で失敗する。
+  - `backend`（任意）: 実装定義のバックエンド識別子（`local`・`smb`・`sftp`・`virtual` など）、既定 `local`。Server UI 向けの情報に過ぎず、Server は特定の値に依存してはならない（MUST NOT）。`std.fs.*` の意味はどのバックエンドでも同じです。
+  - `max_file_bytes`（任意、整数 ≥ 0）: そのマウント上の 1 ファイルの最大サイズ（バイト）。`0` または省略 = マウント固有の上限なし（discovery の `content_max_bytes` は適用される）。`content.size` がこれを超える（または結果が超える）`std.fs.write` は `OPS719 ENCODE_TOO_LARGE`、上限より大きいファイルの `std.fs.read` も `OPS719` で失敗する。
+  - `supports_if_match`（任意、boolean、既定 `false`）: そのマウントで `if_mode: "if_match"` の `std.fs.write` を対応するか。`false` のとき `if_mode: "if_match"` は `OPS718 UNSUPPORTED_PARAMETER`（`true` で SHA-256 が不一致なら従来どおり `DAT603`）。
+  - `supports_symlinks`（任意、boolean、既定 `false`）: そのマウントに symlink／ジャンクションが存在し、または追従してよいか。`false` のとき symlink を経由するアクセスはすべて `OPS702 SYMLINK_FORBIDDEN`、`std.fs.*` は symlink を作成しません。`true` でもマウント外への脱出は `OPS701`/`OPS702` で拒否されます（§14）。
+- **重なるプレフィックスのマウント解決（MUST）**: Server は POSIX パスを**セグメント単位の最長プレフィックス一致**でマウントに対応付けます — マウント `/`（ルート）と `/c` があるとき、`/c/Users/x` は `/c`、`/etc/hosts` は `/` に解決し、`/cfg` はマウント `/c` に一致しません（プレフィックスはパスセグメント全体で一致させる）。Server は勝った `mount` の値を `std.fs.*` 引数に渡します。manifest に宣言されていない `mount` 引数は Node が `OPS701 PATH_MISMATCH` で拒否します。
+- **`targets[]`**（任意）: 別プロトコル層を増やさず、ブリッジ配下の論理子機器（ゲートウェイ配下のマイコン等）を申告します。各 target:
+  - `id`（必須）: target 識別子（ジョブ・イベント・リクエストの `target_id` に使う）。`title`・`tags[]` は表示用メタデータ。
+  - `operations[]`（任意）: その target 経由で公開する操作名パターンの許可リスト — 完全名または末尾 `*` のグロブ（例: `std.fs.*`・`std.node.*`）。省略または空 = Node manifest の全操作がその target で利用可能。この `target_id` のジョブは一致する操作だけを呼べ、Server は一致しないジョブを配送してはならず（MUST NOT）、Node はその ack を `OPS709` で拒否します。
+  - `mounts[]`（任意）: その target 経由で使える `mounts[]` の `mount` 値の許可リスト。省略または空 = manifest の全マウント。この `target_id` のジョブはこれらのマウントだけを使えます。`mounts[]` に無い値がある manifest は無効です（`PUT /manifest` で `400 TRN101`）。
+  - **可用性**: `PUT /manifest` は静的宣言です。`targets[]` を宣言する Node は、各 target の実行時の `online` 状態を毎回の heartbeat（`targets: [{id, online}]`、§6）で報告することを推奨（SHOULD）。online として報告されない target は Server がオフライン扱いとし、その target へのジョブは `SYS804 UNAVAILABLE` を返します。
+- **`operations[].resources[]`**（任意）: その操作が触れるリソースの一覧で、承認のスコープ `(requester_id, node_id, operation, resource)`（§10）に使います。各項目は `{"arg": "<入力スキーマのプロパティ名>", "type": "<リソース種別>"}`。`arg` はリソース値（文字列または文字列の配列）を持つ入力プロパティ名。標準の `type`: `path`（ファイル／ディレクトリパス）、`process`（実行ファイル／コマンド）、`screen`（画面／ウィンドウのキャプチャ面）、`input`（キーボード／マウス入力の対象）、`clipboard`、`device`（KVM 電源やセンサーなどのハードウェア）、`model`（AI モデル識別子）、`network`（リモートのエンドポイント／URL）。カスタム種別名は 3 プレフィックス規則に従う MUST（例: `x.io.github.alice.gpu`）。`resources[]` を省略した操作は `(requester_id, node_id, operation)` のみで承認スコープされます。
+- **`features{}`**（任意、manifest 直下）: boolean の Node 機能マップ。キーは 3 プレフィックス規則（`std.*`・`dev.*`・`x.*`）。標準フラグ `std.input.overlay` — Node が `actor.overlay` 表示を目に見える形で出せる。`false` または未宣言で `actor.overlay` が `true` の場合、オーバーレイ非対応環境の `std.input.send` は fail-closed（`OPS709`、§14）。同じマップを `heartbeat.features`（§6）と `std.node.info` 出力でも報告します。
+- **`limits{}`**（任意、manifest 直下）: Node 側の上限 — `content_max_bytes`・`chunk_max_bytes`・`frame_max_bytes`・`screenshot_max_bytes`（整数 ≥ 1）。未指定項目は discovery `limits` / `default_limits` に従う。`screenshot_max_bytes` は Node が生成するエンコード済みスクリーンショットの最大サイズで、それより大きい `max_bytes` 要求は `OPS719` で失敗する。
 - **`docs[]`**（任意）: Server は人の明示承認まで Node 提供文書を隔離された `node_docs` ストアに格納必須（**MUST**、`guides` / `briefing` へ混入させない）。
   - 各 doc は UTF-8 本文の `hash`（`sha256`）を持つ。Server は検証・再計算し、承認を `(doc id, hash)` 単位で管理する。
   - **内容が 1 文字でも変わったら `pending` に戻り、人の再承認まで再隔離される。**
+  - doc の承認／拒否状態は `GET /node/v0/manifest` の `docs[].status`（`approved` | `pending` | `rejected`）で返る。
 - **`exclusive`**: 同じ `exclusive` ロックグループを持つ操作は同時 1 セッションのみ。v0.1 標準グループは `std.desktop.session`, `std.desktop.capture`, `std.kvm.power`（`target_id` がある場合は target スコープ）。完了・キャンセル・オフラインで即時解放、無操作 **30 秒**（実行中の `events`/`heartbeat` で延長）で解放。競合は `409 JOB503`。
 
 ### `std.fs.*` のパス契約（`path_mode`）
@@ -652,18 +717,18 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 | `TRN104` | `UNSUPPORTED_MEDIA_TYPE` | 415 | `http` | `false` | エンドポイントが想定外のメディア型を受信した場合（例：/live に画像以外、E2EE中に `application/suzume-node-e2ee` 以外など）に返されます。 |
 | `TRN105` | `UNSUPPORTED_VERSION` | 426 | `http` | `false` | Node-Protocol のバージョンまたは URL パスが対応していません。エラーオブジェクトに Server が受け付ける supported_versions[]（例: ["0.1"]）を含めます。Node は GET /.well-known/suzume-node で交渉し、相互対応する最も高いバージョンを選択してください。 |
 | `TRN106` | `NOT_FOUND` | 404 | `both` | `false` | 存在しない pairing_id / job_id / request_id / target_id / パスを指定した場合に返されます。 |
-| `TRN107` | `CONFLICT` | 409 | `both` | `false` | 同一job_idへの別内容result再送、他node_idに登録済みの鍵の指定、同一request_keyへの別内容送信など状態競合時に返されます。 |
-| `AUT201` | `UNAUTHORIZED` | 401 | `http` | `false` | 必須署名がない、keyidが承認済みnode_idと一致しない、またはNodeが失効している場合に返されます。 |
+| `TRN107` | `CONFLICT` | 409 | `both` | `false` | 同一job_idへの別内容result再送、他node_id（失効済み node_id を含む）に登録済みの鍵の指定、同一request_keyへの別内容送信など状態競合時に返されます。 |
+| `AUT201` | `UNAUTHORIZED` | 401 | `http` | `false` | 必須署名がない、keyidが承認済みnode_idと一致しない、またはNodeが失効している場合に返されます。検証済みの AUT201 を受けた Node は直ちに停止し、保存済みの node_key・e2ee_key を破棄して新しい node_key（新しい node_id）で再ペアリングしなければなりません。 |
 | `AUT202` | `SIGNATURE_INVALID` | 401 | `http` | `false` | RFC 9421 ecdsa-p256-sha256（raw 64バイト r||s）検証失敗、@authority不一致、Content-Digest不一致時に返されます。 |
 | `AUT203` | `SIGNATURE_REPLAY` | 401 | `http` | `false` | 各リクエストの nonce はリプレイ防止ウィンドウ（最低180秒）内で keyid ごとに一意でなければなりません。二重署名の PUT /keys では sig1・sig2 のどちらかで nonce が再利用された場合に AUT203 を返します（署名検証の失敗は AUT202）。 |
 | `AUT204` | `CLOCK_SKEW` | 401 | `http` | `true` | エラーオブジェクトに server_time（RFC 3339 UTC）を含めます。NodeはOS時計を変更せずメモリ内オフセット補正を行い、1回再試行できます。 |
 | `AUT205` | `FORBIDDEN` | 403 | `both` | `false` | ペアリング受付停止中（pairing: closed）、未承認操作の実行時、または disabled[] セキュリティキルスイッチで無効化された操作（既定拒否）の実行時に返されます。 |
-| `AUT206` | `PAIRING_EXPIRED` | 410 | `http` | `false` | 期限切れ、node_commit 不一致で破棄された pairing_id、または確認コードの不一致が3回に達して破棄された pairing_id にアクセスした際に返されます。 |
+| `AUT206` | `PAIRING_EXPIRED` | 410 | `http` | `false` | 期限切れ、node_commit または reveal の不一致で破棄された pairing_id、または確認コードの不一致が3回に達して破棄された pairing_id へのアクセス（reveal・状態ポーリング）すべてで返されます。 |
 | `AUT207` | `NODE_STOPPED` | 403 | `both` | `false` | Node側またはServer側のどちらかが停止中の場合、新しいジョブを開始できません。停止中のNodeは新規ジョブを ack 拒否（accepted=false の error）で AUT207 を返し、実行中のジョブが途中で停止した場合は result.error で AUT207 を報告します。 |
 | `CRP301` | `E2EE_REQUIRED` | 403 | `http` | `false` | 本番エンドポイントに平文でアクセスした場合、選択した E2EE スイートが disabled[] で無効化されている場合、または片側が policy=require でもう片方が supported=true・policy=off のため交渉がブロックされた場合に返されます。Node は PUT /node/v{major}/e2ee を再実行して状態を確認してください。 |
 | `CRP302` | `E2EE_UNSUPPORTED` | 501 | `http` | `false` | どちらか一方が policy=require で相手が supported=false の場合に返されます（交渉はブロックされ、本番エンドポイントへの平文リクエストは HTTP 501 で失敗します）。 |
 | `CRP303` | `E2EE_DECRYPT_FAILED` | 400 | `http` | `false` | 暗号文が81バイト未満（enc 65B + GCMタグ 16B）、AAD不一致、または本文破損時に返されます。 |
-| `CRP304` | `E2EE_KEY_MISMATCH` | 409 | `http` | `true` | 鍵交換中に古い kid で暗号化され、猶予期間外だった場合に返されます。PUT /node/v{major}/e2ee をやり直して再試行してください。 |
+| `CRP304` | `E2EE_KEY_MISMATCH` | 409 | `http` | `true` | 鍵交換中に古い kid で暗号化され、猶予期間（既定 300 秒。相手が新しい e2ee_key を公開してから）を過ぎていた場合に返されます。PUT /node/v{major}/e2ee をやり直して再試行してください。 |
 | `ENC401` | `UNSUPPORTED_CHARSET` | 415 | `both` | `false` | 生バイト透過モードでは発生しません。明示的なUTF-8変換などにおいて未対応charsetが指定された場合にのみ返されます。 |
 | `ENC402` | `INVALID_ENCODING` | 422 | `both` | `false` | 厳密な文字コード変換が明示要求された場合のみ返されます。無損失転送では encoding=base64 で生バイトを保持してください。 |
 | `JOB501` | `SEQUENCE_GAP` | 409 | `http` | `true` | エラーオブジェクトに last_seq を含めます。Nodeは last_seq + 1 から再送してください。 |
@@ -683,7 +748,7 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 | `OPS707` | `ELEVATION_FAILED` | 403 | `result` | `false` | 通常権限で失敗した際に、Nodeは勝手に管理者昇格してはいけません。 |
 | `OPS708` | `COMMAND_FAILED` | 200 | `result` | `false` | ジョブの result.error に output.exit_code と併せて記録されます。 POST /node/v{major}/jobs/{id}/result では result.error に OPS708、result.output に exit_code を入れて state="failed" で報告します。 |
 | `OPS709` | `UNSUPPORTED_OPERATION` | 501 | `both` | `false` | manifest に含まれない操作、OS・ハードウェア非対応の操作、または disabled[] で無効化された操作時に返されます。 |
-| `SYS801` | `RATE_LIMITED` | 429 | `both` | `true` | Retry-After 秒以上待ってから再試行してください。存在する場合は応答署名で保護されます。 |
+| `SYS801` | `RATE_LIMITED` | 429 | `both` | `true` | Retry-After 秒以上待ってから再試行してください。ペアリング系エンドポイント（POST /pair・reveal・GET /pair/{id}）のレート制限、および承認待ちペアリングキュー満杯（pending_pairing_max）時に使われます。キュー満杯による拒否は IP 単位のいたずら判定には数えません。存在する場合は応答署名で保護されます。 |
 | `SYS802` | `QUOTA_EXCEEDED` | 429 | `result` | `false` | AI推論の課金・APIクレジット・ハードウェア制限など、Node固有クォータ超過時の汎用エラーです。Node 側のクォータ・予算を使い切った場合に result.error で報告されます。 |
 | `SYS803` | `INTERNAL_ERROR` | 500 | `both` | `true` | ジッター付きの指数バックオフ（最大60秒）で再試行してください。 |
 | `SYS804` | `UNAVAILABLE` | 503 | `both` | `true` | Server、またはブリッジ配下の子機器（target）がオフライン・再起動中の場合に返されます。 |
@@ -694,11 +759,11 @@ Node は `operation_hash` が手元の manifest と一致しないジョブを�
 | `OPS712` | `ELEMENT_AMBIGUOUS` | 409 | `result` | `true` | 指定された element_id が複数の UI 要素に一致したか、一致した要素が無効（disabled）です。 |
 | `OPS713` | `IMAGE_LIMIT_EXCEEDED` | 413 | `result` | `false` | スクリーンショットの解像度または総画素数が上限（16384x16384 かつ 64M 画素）を超過しました。 |
 | `OPS714` | `ALREADY_EXISTS` | 409 | `result` | `false` | 対象が既に存在します（例: if_mode="create_only" の std.fs.write、または parents が false で既存ディレクトリに対して行う std.fs.mkdir）。 |
-| `OPS715` | `OS_ACCESS_DENIED` | 403 | `result` | `false` | OS が対象へのアクセスを拒否した場合（ACL・権限不足、共有違反、読み取り専用ファイル、使用中のファイル）に返されます。 |
+| `OPS715` | `OS_ACCESS_DENIED` | 403 | `result` | `false` | OS が対象へのアクセスを拒否した場合（ACL・権限不足、共有違反、読み取り専用ファイル、使用中のファイル）、または access が "ro" のマウントへ書き込み系 std.fs.* 操作を行った場合に返されます。 |
 | `OPS716` | `TARGET_NOT_FOUND` | 404 | `result` | `false` | 対象が存在しない場合に返されます: std.fs.stat/read/move/delete のファイル・ディレクトリ、不明な window_id、不明な monitor:n、不明な element_id。job_id や pairing_id などのプロトコル識別子が不明な場合は TRN106 です。 |
 | `OPS717` | `COMMAND_LAUNCH_FAILED` | 500 | `result` | `false` | std.shell.exec がプロセスを起動できない場合（実行ファイルやシェルが見つからない、spawn 失敗）に返されます。起動後に非ゼロ終了した OPS708 とは区別します。 |
-| `OPS718` | `UNSUPPORTED_PARAMETER` | 400 | `result` | `false` | スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format="webp"、pinch アクション、system_action="lock_screen"、Linux での capture_mode="wgc"）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。 |
-| `OPS719` | `ENCODE_TOO_LARGE` | 413 | `result` | `false` | エンコード後の出力が要求された max_bytes の予算に収まらない場合（例: スクリーンショットやファイルのエンコード後サイズが max_bytes を超える）に返されます。解像度・画素数の上限である OPS713 とは区別します。 |
+| `OPS718` | `UNSUPPORTED_PARAMETER` | 400 | `result` | `false` | スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format="webp"、pinch アクション、system_action="lock_screen"、Linux での capture_mode="wgc"、supports_if_match=false のマウントでの if_mode="if_match"、マウントの allowed_mime 外の mime_type）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。 |
+| `OPS719` | `ENCODE_TOO_LARGE` | 413 | `result` | `false` | エンコード後の出力が要求された max_bytes の予算に収まらない場合（例: スクリーンショットやファイルのエンコード後サイズが max_bytes を超える）、またはマウントの max_file_bytes を超える場合（それを超える std.fs.write、より大きいファイルの std.fs.read）に返されます。解像度・画素数の上限である OPS713 とは区別します。 |
 | `DAT606` | `IO_ERROR` | 500 | `result` | `true` | 転送中・書き込み中に下位の I/O が失敗した場合（ディスク満杯、broken pipe、読み書きエラー）に返されます。冪等な操作では再試行可能です。 |
 
 ### 11.2 `std.*` 障害時のエラーマッピング
@@ -728,8 +793,8 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 
 | 操作 | risk | exclusive | べき等 | 概要 |
 | --- | --- | --- | --- | --- |
-| `std.node.ping` | read | — | true | `{"time": "..."}` を返す |
-| `std.node.info` | read | — | true | 実行環境の OS・arch・timezone・`default_charset`・`supported_charsets[]`・`software` を返す |
+| `std.node.ping` | read | — | true | `{"time": "..."}`（RFC 3339 UTC）を返す |
+| `std.node.info` | read | — | true | 実行環境の OS・arch・timezone・`default_charset`・`supported_charsets[]`・`software` に加え、任意で `elevated`・`session_id`・`dpi_awareness`・`capture_backends[]`・`features{}`・`limits{}` を返す |
 | `std.shell.exec` | destructive | — | false | コマンド実行（`command` ≤ 32 KiB, `cwd` ≤ 4 KiB, `shell?`, `args[]?`, `env?`, `stdin?`, `elevated?`, `output_encoding?`: 既定 `"raw"` または IANA 名/`cp932`/`ms932`/`"utf-8"`） |
 | `std.fs.list` | read | — | true | 最大 2000 件＋`truncated`＋任意 `cursor`/`next_cursor`。非 UTF-8 名は任意で `raw_name_base64`（base64url）/ `name_charset` |
 | `std.fs.stat` | read | — | true | 単一エントリのメタデータ（`exists`, `kind`, `size`, `modified_at`, `sha256?`） |
@@ -821,8 +886,11 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **デスクトップ・ロック分離・入力（`std.desktop.*` / `std.input.*`）**: `std.desktop.screenshot` は `exclusive: "std.desktop.capture"` とし、`live: true` 配信中も `std.input.send`（`std.desktop.session`）をブロックしない。クロスプラットフォームな `capture_mode` / `actual_capture_mode`（`wgc`, `gdi`, `screencapturekit`, `pipewire`, `xshm`, `mediaprojection`, `replaykit`, `v4l2`, `ipmi`, `framebuffer`）と `coord_space`（`physical_virtual_desktop`, `logical_points`, `dp`, `framebuffer`）に対応。最大 `16384x16384` かつ `64M` 画素（超過は `OPS713`）。`output_schema` は `oneOf` で分岐（単発キャプチャ vs `live: true`）。`std.desktop.elements` は 500 件超過時に `truncated: true`。`std.desktop.window` は `move` で `x`/`y`、`resize` で `width`/`height`（`>= 1`）必須。`std.input.send` は非空の `window_id` と `capture_id` または `element_id` が必須（曖昧/無効要素は `OPS712`）。押しっぱなしのキー・マウスボタンはエラー・キャンセル・ジョブ終了時に必ず解放する。`wait`・`long_press`（上限 `30000` ms）・`drag`/`swipe`・`type_keys` 遅延の合計は 60 秒以内。キー名は `$defs/canonical_key_names` に従う（非対応は `OPS709`）。
 - **クリップボード・機密保護**: `std.clipboard.set` は `text` と `data_base64` の排他（`oneOf`）。`std.clipboard.get` と `paste` は OS のパスワードマネージャー／機密除外マーカー（`ExcludeClipboardContentFromMonitorProcessing`, `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`, `EXTRA_IS_SENSITIVE`）を尊重必須。
 - **KVM・モデル**: `std.kvm.power` は `on`/`off`/`reset`/`cycle`/`status`、任意 `boot_device`、`force`（`off`/`reset`/`cycle` のみ）、`state: "transitioning"` に対応。`std.model.generate` は `messages`（`minItems: 1`）と `prompt` の排他（`oneOf`）、`model_delta` イベントでストリーム、`result.usage` は `output` と兄弟フィールド。
-- **`operations.json` の補助スキーマ**: `$defs` に `content_ref`（`args.content`）・`manifest_mount`・`manifest_target`・`manifest_doc`・`actor`・`job_event`・`node_event`・`canonical_key_names` を収録。
+- **`operations.json` の補助スキーマ**: `$defs` に `content_ref`（`args.content`）・`manifest_mount`・`manifest_target`・`manifest_doc`・`actor`・`job_event`・`node_event`・`canonical_key_names`・`prefixed_name`・`feature_flags`・`node_limits` を収録（後半 3 つは `protocol.json` と同じ定義）。
 - **エラーコードと scope**: `TRN101`・`TRN103`・`TRN106`・`TRN107`・`AUT205`・`AUT207`・`DAT601`・`DAT603`・`SYS801` は `scope: "both"`。新規に `JOB504`（`JOB_TIMEOUT`）・`JOB505`（`JOB_CANCELLED`）・`OPS710`（`DIR_NOT_EMPTY`）・`OPS711`（`ROOT_DELETE_FORBIDDEN`）・`OPS712`（`ELEMENT_AMBIGUOUS`）・`OPS713`（`IMAGE_LIMIT_EXCEEDED`）・`OPS714`（`ALREADY_EXISTS`）・`OPS715`（`OS_ACCESS_DENIED`）・`OPS716`（`TARGET_NOT_FOUND`）・`OPS717`（`COMMAND_LAUNCH_FAILED`）・`OPS718`（`UNSUPPORTED_PARAMETER`）・`OPS719`（`ENCODE_TOO_LARGE`）・`DAT606`（`IO_ERROR`、再試行可）を追加。`JOB502` の名前は `OPERATION_HASH_MISMATCH`（コード `JOB502` は不変。v0.1.0 の `MANIFEST_HASH_MISMATCH` は誤解を招く名称でした）。heartbeat の `manifest_hash` 不一致は Server が `manifest_required` で扱い（§6）、`JOB502` ではありません。`result` scope コードの `http_status` は助言にすぎません（§11）。
+- **ペアリングの信頼・状態・ロックアウト**: `POST /pair` の `201` 応答は本文の `server_key` 自身による自己署名（`keyid` = その鍵の thumbprint、`"signature";req` 省略）。Node は使う前に検証し、`server_key` のピン留めは人が確認コードを確認した承認後のみ。`GET /pair/{id}` の 200 は `pending` | `approved` | `denied` のみで、`expired`／`discarded`（commitment・reveal の不一致、確認コード 3 回不一致を含む）は常に `410 AUT206`（同一内容の `reveal` 再送はべき等 `204`、別内容は破棄して `410 AUT206`）。確認コードは SHA-256 先頭 5 バイトのビッグエンディアン 40 ビット値を最上位ビットから 8 文字の Crockford Base32（`(v >> (35 - 5*i)) & 0x1F`）にしたもの。承認は `(pairing_id, code)` で指定し、不一致は `pairing_id` ごとに数える。`pending_pairing_max` 超過とペアリングのレート制限は `Retry-After` 付き `429 SYS801`、キュー満杯の拒否は IP 単位のいたずら判定に数えない。`pairing: "closed"` は新規 `POST /pair` だけを拒否し（`403 AUT205`）、既存ペアリングは継続する。`denied` や `410 AUT206` の後はペアリング状態を破棄し、新しい `node_key` で `POST /pair` をやり直す（少なくとも 5 秒待ち、`Retry-After` に従う）。
+- **Node ライフサイクルと鍵ローテーション**: 検証済みの `401 AUT201`（失効または未知の鍵）で Node は停止し、保存鍵を削除して新しい `node_key` → 新しい `node_id` で再ペアリングする。失効した `node_id` と鍵 thumbprint は二度と再利用せず、紛失した鍵の差し替え手順は無い（失効＋再ペアリング）。`next_server_key` は現行 `server_key` で署名された応答で受け取ったときだけ信頼し、Node は両方の鍵を受け入れて、`next_server_key` で署名された応答が届いたら昇格させる。`e2ee_key` ローテーションの猶予期間は 300 秒。
+- **Heartbeat・manifest・node info**: `heartbeat` は任意で `software`・`platform`・`elevated`・`features{}`・`limits{}`・`targets[]` を運び、`metrics.cpu_percent` は 0..100、`mem_used`/`mem_total` はバイト。`manifest_required: true` は直ちに完全な `PUT /manifest` を義務付け（送るまでジョブ不可）、承認状態は `GET /manifest` でポーリングする。manifest の `mounts[]` 項目は §7 に従う（`access` は `ro` | `rw` で `append` は削除、`allowed_mime` 既定 `["*/*"]`、`backend` 既定 `local`、`max_file_bytes` → `OPS719`、`supports_if_match` false → `OPS718`、`supports_symlinks` false → `OPS702`）。重なるマウントはセグメント単位の最長プレフィックスで解決。`targets[].operations[]`/`mounts[]` は target を絞り込み、可用性は heartbeat の `targets[]` で報告する（オフラインは `SYS804`）。`manifest_operation.resources[].type` の標準語彙は `path`・`process`・`screen`・`input`・`clipboard`・`device`・`model`・`network`（カスタム値は 3 プレフィックス規則）。`std.node.ping` の `time` は `rfc3339_utc` パターンを使い、`std.node.info` に任意で `elevated`・`session_id`・`dpi_awareness`・`capture_backends[]`・`features{}`・`limits{}` を追加。
 
 ## 15. 相互運用性・適合性チェックリスト（独立実装向け）
 
@@ -836,6 +904,8 @@ Node 種別を固定せず、対応するサブセットだけを宣言します
 - **`actor.overlay: true` の fail-closed（`std.input.send`）**：ヘッドレス・画面ロック・オーバーレイ非対応 KVM 等で操作中表示を描画できない場合、無表示のまま入力を通さず `OPS706` または `OPS709` で fail-closed に拒否します。
 - **応答署名の検証**：Node はすべての Server 応答署名をピン留めした `server_key` の `keyid` に対して検証し、`created` が ±60 秒外（`AUT204` 応答を除く）の応答を拒否し、Server の `keyid` ごとのリプレイウィンドウ内で応答 `nonce` の再利用を拒否し、`"signature";req;key="sig1"` によるリクエストへの紐付けを検証しなければなりません（MUST）。
 - **discovery の信頼**：discovery のセキュリティ項目（`disabled[]`, `security_advisories[]`, `sig_algs[]`, `e2ee_suites[]`, `transports[]`, `experimental_features{}`）は、ピン留めしたリリース鍵で `signed_bundle` の署名済みバンドルと突き合わせて確認しなければなりません（MUST）。検証できない discovery 文書でキルスイッチの状態を変えてはなりません（fail-closed または直前の検証済み `disabled[]` を保持）。
+- **ペアリング応答の検証とライフサイクル**：`POST /pair` 201 応答は本文の `server_key` で検証してから使うこと。`server_key` のピン留めは、その正確な鍵に対する人の確認コード確認の後だけ。`denied` と `410 AUT206` はその `pairing_id` の終端として扱い、検証済みの `401 AUT201` では停止・鍵の消去・新しい `node_id` での再ペアリングを行い、`next_server_key` は署名付き応答で受け取ったときだけ受け入れて昇格させること。
+- **manifest と機能報告**：heartbeat で `software`/`platform` を送り、`manifest_required: true` には直ちに完全な `PUT /manifest` で応え、承認状態は `GET /manifest` でポーリングし、`features{}`（`std.input.overlay` のオーバーレイ対応を含む）と `limits{}` を宣言し、§7 のマウント意味論（`ro`/`rw`、`allowed_mime`、`max_file_bytes`、`supports_if_match`、`supports_symlinks`、最長プレフィックスのマウント解決）と target・resource スコープを実装すること。
 - **ワイヤー層スキーマ検証**：エンドポイント送受信ペイロードは `protocol.json` の `wire_schemas.endpoints`（Draft 2020-12）で検証しつつ、前方互換性のため未知 JSON フィールドは無視します。
 
 

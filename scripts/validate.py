@@ -14,6 +14,10 @@ Checks performed:
   7. Wave 1 invariants: discovery exposes every default_limits key plus
      security_advisories and signed_bundle, the prefixed_name schema agrees with
      x_min_segments, and the Wave 1 error codes/scopes are present.
+  8. Wave 2 invariants: pairing status enum / trust anchor, heartbeat fields and
+     units, manifest features/limits and mount/target/resource documentation,
+     std.node.info/ping schema fields, and the Wave 2 error descriptions agree
+     across protocol.json, operations.json, errors.json and the specs.
 """
 
 from __future__ import annotations
@@ -490,6 +494,154 @@ def validate_wave1_invariants(protocol, operations, errors, failures: list[str])
             failures.append("errors.json: DAT605 must not refer to an undefined CAS/storage model")
 
 
+def validate_wave2_invariants(protocol, operations, errors, failures: list[str]) -> None:
+    if protocol is not None:
+        wire = protocol.get("wire_schemas") or {}
+        defs = wire.get("$defs") or {}
+        endpoints = wire.get("endpoints") or {}
+
+        # #17 pairing status enum contradicts 410 AUT206
+        ps = endpoints.get("pair_status_response") or {}
+        status_enum = ((ps.get("properties") or {}).get("status") or {}).get("enum")
+        if status_enum != ["pending", "approved", "denied"]:
+            failures.append(
+                "protocol.json: pair_status_response.status enum must be [pending, approved, denied] "
+                f"(no expired/discarded 200 status; got {status_enum!r})"
+            )
+        ps_desc = (ps.get("description") or "") + " " + ((ps.get("properties") or {}).get("status") or {}).get("description", "")
+        for token in ("AUT206", "expired", "discarded"):
+            if token not in ps_desc:
+                failures.append(f"protocol.json: pair_status_response must document {token!r} (410 AUT206)")
+
+        # #18 initial trust anchor
+        pr_desc = (endpoints.get("pair_response") or {}).get("description") or ""
+        for token in ("server_key", "signed", "keyid"):
+            if token not in pr_desc:
+                failures.append(f"protocol.json: pair_response description must document {token!r} signing")
+
+        # #13 heartbeat fields & units, manifest_required, manifest features/limits
+        hr = endpoints.get("heartbeat_request") or {}
+        hr_props = hr.get("properties") or {}
+        for key in ("software", "platform", "elevated", "features", "limits", "targets"):
+            if key not in hr_props:
+                failures.append(f"protocol.json: heartbeat_request is missing {key!r}")
+        metrics = (hr_props.get("metrics") or {}).get("properties") or {}
+        if (metrics.get("cpu_percent") or {}).get("maximum") != 100:
+            failures.append("protocol.json: heartbeat_request.metrics.cpu_percent must have maximum 100")
+        for mem_key in ("mem_used", "mem_total"):
+            desc = (metrics.get(mem_key) or {}).get("description", "")
+            if "byte" not in desc.lower():
+                failures.append(f"protocol.json: heartbeat_request.metrics.{mem_key} must document bytes as its unit")
+        for def_name in ("feature_flags", "node_limits"):
+            if def_name not in defs:
+                failures.append(f"protocol.json: wire_schemas.$defs is missing {def_name!r}")
+        ff = defs.get("feature_flags") or {}
+        if (ff.get("propertyNames") or {}).get("$ref") != "#/$defs/prefixed_name" or ff.get("additionalProperties") != {"type": "boolean"}:
+            failures.append("protocol.json: feature_flags must be a boolean map keyed by prefixed_name")
+        mr = endpoints.get("heartbeat_response", {}).get("properties", {}).get("manifest_required", {})
+        mr_desc = mr.get("description", "")
+        if "PUT /node/v0/manifest" not in mr_desc or "GET /node/v0/manifest" not in mr_desc:
+            failures.append("protocol.json: heartbeat_response.manifest_required must document PUT/GET /node/v0/manifest")
+        mp_props = (endpoints.get("manifest_put_request") or {}).get("properties") or {}
+        for key in ("features", "limits"):
+            if key not in mp_props:
+                failures.append(f"protocol.json: manifest_put_request is missing {key!r}")
+
+        # #38 / #39 mount, target, resources documentation
+        mm = defs.get("manifest_mount") or {}
+        mm_props = mm.get("properties") or {}
+        if (mm_props.get("access") or {}).get("enum") != ["ro", "rw"]:
+            failures.append("protocol.json: manifest_mount.access enum must be [ro, rw]")
+        for key in ("access", "allowed_mime", "backend", "max_file_bytes", "supports_if_match", "supports_symlinks"):
+            desc = (mm_props.get(key) or {}).get("description", "")
+            if not isinstance(desc, str) or not desc.strip():
+                failures.append(f"protocol.json: manifest_mount.{key} has no description")
+        mt_props = (defs.get("manifest_target") or {}).get("properties") or {}
+        for key in ("operations", "mounts"):
+            desc = (mt_props.get(key) or {}).get("description", "")
+            if not isinstance(desc, str) or not desc.strip():
+                failures.append(f"protocol.json: manifest_target.{key} has no description")
+        mo_res = (defs.get("manifest_operation") or {}).get("properties", {}).get("resources", {})
+        rtype = (mo_res.get("items") or {}).get("properties", {}).get("type", {})
+        rtype_desc = rtype.get("description", "")
+        for token in ("path", "process", "screen", "clipboard", "device", "model"):
+            if token not in rtype_desc:
+                failures.append(f"protocol.json: manifest_operation.resources[].type description must list {token!r}")
+
+        # operations.json copies of manifest_mount / manifest_target stay identical
+        if operations is not None:
+            o_defs = operations.get("$defs") or {}
+            for def_name in ("manifest_mount", "manifest_target"):
+                if o_defs.get(def_name) != defs.get(def_name):
+                    failures.append(
+                        f"operations.json: $defs/{def_name} differs from protocol.json wire_schemas.$defs/{def_name}"
+                    )
+            for def_name in ("feature_flags", "node_limits"):
+                if def_name not in o_defs:
+                    failures.append(f"operations.json: $defs is missing {def_name!r}")
+
+    if operations is not None:
+        ops = operations.get("operations") or []
+        by_name = {op.get("name"): op for op in ops if isinstance(op, dict)}
+        info = by_name.get("std.node.info") or {}
+        info_props = (info.get("output_schema") or {}).get("properties") or {}
+        for key in ("elevated", "session_id", "dpi_awareness", "capture_backends", "features", "limits"):
+            if key not in info_props:
+                failures.append(f"operations.json: std.node.info output_schema is missing {key!r}")
+        ping = by_name.get("std.node.ping") or {}
+        time_prop = (ping.get("output_schema") or {}).get("properties", {}).get("time", {})
+        pattern = time_prop.get("pattern")
+        if not isinstance(pattern, str) or not re.match(pattern, "2026-12-29T03:00:00Z") or re.match(pattern, "2026-12-29 03:00:00"):
+            failures.append("operations.json: std.node.ping output time must use the rfc3339_utc pattern")
+
+    if errors is not None:
+        by_code = {e.get("code"): e for e in (errors.get("errors") or []) if isinstance(e, dict)}
+        s801 = by_code.get("SYS801") or {}
+        s801_blob = f"{s801.get('description_en', '')} {s801.get('description_ja', '')}"
+        if s801.get("http_status") != 429 or s801.get("retryable") is not True:
+            failures.append("errors.json: SYS801 must be 429 and retryable")
+        for token in ("pending_pairing_max", "Retry-After"):
+            if token not in s801_blob:
+                failures.append(f"errors.json: SYS801 description must mention {token!r}")
+        checks = {
+            "AUT201": ("re-pair", "再ペアリング"),
+            "AUT206": ("discarded", "破棄"),
+            "CRP304": ("300", "300"),
+            "OPS719": ("max_file_bytes", "max_file_bytes"),
+            "OPS718": ("supports_if_match", "supports_if_match"),
+            "OPS715": ("\"ro\"", "\"ro\""),
+        }
+        for code, (token_en, token_ja) in checks.items():
+            entry = by_code.get(code) or {}
+            if token_en not in (entry.get("description_en") or ""):
+                failures.append(f"errors.json: {code} description_en must mention {token_en!r}")
+            if token_ja not in (entry.get("description_ja") or ""):
+                failures.append(f"errors.json: {code} description_ja must mention {token_ja!r}")
+
+    doc_requirements = {
+        "SPEC.md": [
+            "Initial trust anchor", "longest segment-wise prefix", "GET /node/v0/manifest",
+            "std.input.overlay", "allowed_mime", "supports_if_match", "supports_symlinks",
+            "max_file_bytes", "pending_pairing_max", "next_server_key", "(pairing_id, code)",
+            "Crockford", "300 seconds", "manifest_required",
+        ],
+        "SPEC.ja.md": [
+            "初期の信頼の錨", "最長プレフィックス", "GET /node/v0/manifest",
+            "std.input.overlay", "allowed_mime", "supports_if_match", "supports_symlinks",
+            "max_file_bytes", "pending_pairing_max", "next_server_key", "(pairing_id, code)",
+            "Crockford", "300 秒", "manifest_required",
+        ],
+    }
+    for doc_name, tokens in doc_requirements.items():
+        doc = ROOT / doc_name
+        if not doc.is_file():
+            continue
+        text = doc.read_text(encoding="utf-8")
+        for token in tokens:
+            if token not in text:
+                failures.append(f"{doc_name}: Wave 2 term {token!r} is missing")
+
+
 def validate_markdown_links(failures: list[str]) -> int:
     checked = 0
     for doc in DOC_FILES:
@@ -549,6 +701,7 @@ def main() -> int:
     validate_names(operations, failures)
     validate_spec_catalog(errors, failures)
     validate_wave1_invariants(protocol, operations, errors, failures)
+    validate_wave2_invariants(protocol, operations, errors, failures)
     link_count = validate_markdown_links(failures)
 
     if failures:
