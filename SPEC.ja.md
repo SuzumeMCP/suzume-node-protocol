@@ -45,7 +45,7 @@ Suzume Node Protocol は SuzumeMCP の公開実装可能な Node ⇔ Server プ�
 
 ### 1.3 通信基盤（Transport Baseline）
 
-- HTTPS **必須（MUST）**（開発時の `localhost` / `127.0.0.1` / `[::1]` のみ HTTP 可）。discovery メタデータから `https://` → `http://` へダウングレードしてはならない。
+- HTTPS **必須（MUST）**（非ループバック／ネットワーク越しの接続すべて）。同一ホスト内のループバック（`localhost` / `127.0.0.1` / `[::1]`）への通信は、開発時に限らず一般に平文 `http://` 可（MAY）。リモート・LAN など非ループバックのホストへは HTTPS 必須（MUST）。discovery メタデータから `https://` → `http://` へダウングレードしてはならない。RFC 9421 署名・HPKE E2EE・`signed_bundle` 検証の要件は変わらない。
 - HTTP/1.1 以上。基準パステンプレートは `/node/v{major}` — 本リリースでは **`/node/v0`**。
 - 未知の JSON フィールドは Node / Server 双方で**無視必須（MUST）**（厳格な `DisallowUnknownFields` 禁止）。
 - プロトコルバージョンヘッダー: `Node-Protocol: <major>.<minor>`（数値 2 要素） — 本リリースは `Node-Protocol: 0.1`。
@@ -190,7 +190,7 @@ WebSocket トランスポートと汎用 `io` チャンネルは **v0.1 以降�
 `GET /.well-known/suzume-node` は署名されないため、discovery 文書単体は信頼できません。discovery が運ぶセキュリティ関連項目（`disabled[]`, `security_advisories[]`, `sig_algs[]`, `e2ee_suites[]`, `transports[]`, `experimental_features{}`）はすべて、`signed_bundle` が示す署名済みバンドルで裏付けなければなりません（MUST）。署名済みバンドルは本リポジトリのリリース `protocol.json` アセットであり、プロトコルのリリース鍵（Ed25519）で署名されます — §13（「配布署名と自動追従ルール」）および [`CONTRIBUTING.md`](CONTRIBUTING.md) で説明する鍵・リリースアセット・`.sig` 署名と同じものです。
 
 1. **リリース鍵のピン留め**: Node はプロトコルのリリース公開鍵（`keys/Suzume-Node-Protocol.pub.pem`）と `key_id` = `"sha256:" + lowercase_hex(SHA-256(PEM 実バイト列))`（各リリースの `PUBLIC_KEY_SHA256.txt` に載る値）をピン留めしなければなりません（MUST）。ビルド時に埋め込むことを推奨します（SHOULD）。新しい鍵は、現在ピン留めした鍵で検証できるリリースバンドルの中に含まれている場合にのみ受け入れます。鍵を discovery メタデータから取得してはなりません（MUST NOT）。
-2. **取得**: `signed_bundle.url` からバンドル実バイト列、`signed_bundle.sig_url` から分離 Ed25519 署名を HTTPS で取得します（ダウングレード禁止。`http://` は `localhost`/`127.0.0.1`/`[::1]` のみ可）。
+2. **取得**: `signed_bundle.url` からバンドル実バイト列、`signed_bundle.sig_url` から分離 Ed25519 署名を HTTPS で取得します（ダウングレード禁止。平文 `http://` は同一ホスト内ループバックの `localhost`/`127.0.0.1`/`[::1]` に限り可、非ループバックのホストは HTTPS 必須）。
 3. **検証**: (a) `SHA-256(バンドル実バイト列)` が `signed_bundle.sha256` と一致、(b) `signed_bundle.key_id` がピン留めした `key_id` と一致、(c) 分離署名がピン留めした鍵でバンドル実バイト列に対して検証成功（リリースアセットでは `openssl pkeyutl -verify -pubin -inkey keys/Suzume-Node-Protocol.pub.pem -rawin -in protocol.json -sigfile protocol.json.sig`）。`public_key_url` を取得した場合、その SHA-256 が `key_id` と一致し、鍵本体がピン留めした鍵と一致しなければなりません（MUST）。
 4. **適用**: 検証成功後にのみ、バンドル（`protocol.json`）を解析し、`protocol_major`/`protocol_minor` の互換性を確認し、バンドルの `disabled[]` と `security_advisories[]` を正本として扱います。discovery 応答の `disabled[]` と `security_advisories[]` は検証済みバンドルと一致しなければならず（MUST）、一致しなければ検証済みバンドルを使い、未署名の写しを適用してはなりません（MUST NOT）。無効化操作は `AUT205` で既定拒否です（§13）。
 5. **fail-closed ／ スティッキー・キルスイッチ**: `signed_bundle` が無い、取得失敗、ダイジェスト／署名の検証失敗、またはバンドル非互換の場合、Node は未検証の discovery 文書からキルスイッチを適用・解除してはなりません（MUST NOT）。直前の検証済み `disabled[]` を保持し（未検証データで項目を削除・緩和しない）、直前の検証済みバンドルで無効だった操作・スイート・アルゴリズム・トランスポートを有効にしてはなりません（MUST NOT）。検証済みバンドルをまだ 1 度も持たない Node は fail-closed とし、署名済みバンドルが検証できるまでペアリング（`POST /pair`）の開始や本番ジョブの実行をしてはなりません（MUST NOT）。
