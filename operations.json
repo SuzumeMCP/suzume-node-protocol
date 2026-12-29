@@ -757,7 +757,8 @@
           "enum": [
             "upload",
             "download"
-          ]
+          ],
+          "description": "Server-perspective transfer direction. \"download\" = the Server downloads (pulls) from the Node, i.e. Node → Server (used by std.fs.read). \"upload\" = the Server uploads (pushes) to the Node, i.e. Server → Node (used by std.fs.write)."
         },
         "size": {
           "type": "integer",
@@ -944,7 +945,8 @@
       "properties": {
         "seq": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "Monotonic event sequence number per job, starting at 1."
         },
         "type": {
           "type": "string",
@@ -953,24 +955,28 @@
             "progress",
             "model_delta",
             "log"
-          ]
+          ],
+          "description": "Event kind. Fields allowed per type: output (stream, data, encoding, charset, charset_source), progress (current, total, message), log (exactly one of message or data), model_delta (delta, finish_reason)."
         },
         "stream": {
           "type": "string",
           "enum": [
             "stdout",
             "stderr"
-          ]
+          ],
+          "description": "Required when type=\"output\" (stdout or stderr). Ignored and omitted for other types."
         },
         "encoding": {
           "type": "string",
           "enum": [
             "utf8",
             "base64"
-          ]
+          ],
+          "description": "How data is represented for type=\"output\" (and type=\"log\" when data is used): \"utf8\" = data is already-decoded UTF-8 text; \"base64\" = data is base64 of raw bytes in the declared charset. Omitted means \"utf8\". Ignored for model_delta."
         },
         "charset": {
-          "type": "string"
+          "type": "string",
+          "description": "Charset of the raw bytes (encoding=base64) or source charset of the text (encoding=utf8). For output events produced with output_encoding=\"utf-8\" (or a named charset) this is \"utf-8\" with charset_source=\"forced\"."
         },
         "charset_source": {
           "type": "string",
@@ -979,32 +985,121 @@
             "os_default",
             "detected",
             "forced"
-          ]
+          ],
+          "description": "Origin of charset: declared (declared by the caller or operation args), os_default (Node OS default charset), detected (detected by the Node, e.g. BOM), forced (Node transcoded to the requested output_encoding)."
         },
         "data": {
-          "type": "string"
+          "type": "string",
+          "description": "Payload bytes/text: output text/bytes for type=\"output\"; log text/bytes for type=\"log\" when message is not used. MUST NOT be used on model_delta."
         },
         "delta": {
           "type": "string",
-          "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data on the same event)."
+          "description": "Incremental text chunk for type=\"model_delta\" (MUST NOT be mixed with data or message on the same event). The concatenation of all delta values in seq order is the generated text reported in result.output."
         },
         "finish_reason": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "type=\"model_delta\" only: non-empty reason (e.g. stop, length, content_filter, tool_calls) sent on the final model_delta event of a generation. Absent on intermediate deltas; no further model_delta follows an event carrying finish_reason."
         },
         "current": {
-          "type": "number"
+          "type": "number",
+          "description": "type=\"progress\": current progress value, a non-negative number in an operation-defined unit (bytes, items, or percentage points when total is 100). No fixed unit."
         },
         "total": {
-          "type": "number"
+          "type": "number",
+          "description": "type=\"progress\": total value in the same unit as current; omitted or 0 when unknown. When total > 0, current MUST NOT exceed total."
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "type=\"log\": UTF-8 log line (exactly one of message or data MUST be present). type=\"progress\": optional human-readable status text. Not used by output or model_delta."
         }
       },
       "required": [
         "seq",
         "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "output"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "stream",
+              "data"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "log"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "message"
+                ]
+              },
+              {
+                "required": [
+                  "data"
+                ]
+              }
+            ],
+            "not": {
+              "required": [
+                "message",
+                "data"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "model_delta"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "delta"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "data"
+                  ]
+                },
+                {
+                  "required": [
+                    "message"
+                  ]
+                }
+              ]
+            }
+          }
+        }
       ]
     },
     "node_event": {
@@ -1321,8 +1416,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Execute a command (command <= 32 KiB, cwd <= 4 KiB, optional elevated, output_encoding: \"raw\" default or IANA charset / \"utf-8\"). Launch failures report OPS717; a process that started and exited non-zero reports OPS708.",
-      "summary_ja": "コマンドを実行する（command 32 KiB 以内、cwd 4 KiB 以内、elevated 任意、output_encoding は既定 \"raw\" または IANA 文字コード / \"utf-8\"）。起動失敗は OPS717、起動後に非ゼロ終了した場合は OPS708 で報告する。",
+      "summary": "Execute a command (command <= 32 KiB, cwd <= 4 KiB, optional elevated, output_encoding: \"raw\" default or IANA charset / \"utf-8\"). shell \"auto\" (default) = cmd on Windows, sh on POSIX; \"direct\" runs command as the executable with args[]. shell_used in the output reports the interpreter actually used. Launch failures (including a missing cwd) report OPS717; a process that started and exited non-zero reports OPS708; timeout reports state failed with JOB504.",
+      "summary_ja": "コマンドを実行する（command 32 KiB 以内、cwd 4 KiB 以内、elevated 任意、output_encoding は既定 \"raw\" または IANA 文字コード / \"utf-8\"）。shell \"auto\"（既定）は Windows で cmd、POSIX で sh。\"direct\" は args[] を後続引数として command を直接実行する。出力の shell_used が実際に使ったインタプリタを報告する。起動失敗（cwd 不在を含む）は OPS717、起動後に非ゼロ終了した場合は OPS708、タイムアウトは state failed かつ JOB504 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1335,7 +1430,7 @@
           "cwd": {
             "type": "string",
             "maxLength": 4096,
-            "description": "Working directory (at most 4 KiB of UTF-8)."
+            "description": "Working directory (at most 4 KiB of UTF-8). MUST be an absolute native path; a relative cwd is rejected with OPS701. A cwd that does not exist or is not a directory fails with OPS717 COMMAND_LAUNCH_FAILED."
           },
           "elevated": {
             "type": "boolean",
@@ -1346,7 +1441,7 @@
             "type": "string",
             "default": "raw",
             "pattern": "^([rR][aA][wW]|[uU][tT][fF]-8|[sS][hH][iI][fF][tT]_[jJ][iI][sS]|[wW][iI][nN][dD][oO][wW][sS]-31[jJ]|[cC][pP]932|[mM][sS]932|[eE][uU][cC]-[jJ][pP]|[iI][sS][oO]-2022-[jJ][pP]|[iI][sS][oO]-8859-1|[uU][tT][fF]-16[lL][eE]|[uU][tT][fF]-16[bB][eE]|[aA][sS][cC][iI][iI])$",
-            "description": "\"raw\" preserves bytes losslessly (default); \"utf-8\" opts into UTF-8 transcoding; IANA names are matched case-insensitively and cp932/ms932 normalize to windows-31j. Canonical lowercase values: raw, utf-8, shift_jis, windows-31j, cp932, ms932, euc-jp, iso-2022-jp, iso-8859-1, utf-16le, utf-16be, ascii."
+            "description": "\"raw\" preserves bytes losslessly (default): output events carry encoding=\"base64\" raw bytes with a best-effort charset label. A named charset or \"utf-8\" makes the Node transcode the stream to UTF-8 on complete characters before chunking (multi-byte sequences are never split across events; invalid bytes become U+FFFD), and output events carry encoding=\"utf8\", charset=\"utf-8\", charset_source=\"forced\". IANA names are matched case-insensitively and cp932/ms932 normalize to windows-31j. Canonical lowercase values: raw, utf-8, shift_jis, windows-31j, cp932, ms932, euc-jp, iso-2022-jp, iso-8859-1, utf-16le, utf-16be, ascii."
           },
           "input_encoding": {
             "type": "string",
@@ -1364,30 +1459,33 @@
               "direct"
             ],
             "default": "auto",
-            "description": "Shell interpreter; \"direct\" executes args[] without a shell."
+            "description": "Shell interpreter. Default \"auto\": cmd (cmd.exe) on Windows and sh (/bin/sh) on POSIX/macOS. \"direct\" executes command as the executable with args[] as trailing arguments and no shell."
           },
           "args": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Optional argv list when shell=\"direct\"."
+            "description": "Optional argv list, allowed only when shell=\"direct\". Supplying args with any other shell (or with shell omitted) is invalid: the Node rejects the ack with TRN101."
           },
           "env": {
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
-            "description": "Optional environment variables added/overridden for the command."
+            "description": "Optional environment variables added on top of the Node's inherited environment. A null value unsets (removes) an inherited variable, e.g. {\"NAME\": null}. On Windows names are case-insensitive: an entry overrides any inherited variable whose name differs only in case."
           },
           "stdin": {
             "type": "string",
-            "description": "Optional UTF-8 stdin payload."
+            "description": "Optional UTF-8 stdin payload (capped by json_max_bytes). Written in full, then the child's stdin is closed (EOF) before the Node waits for exit."
           },
           "stdin_base64": {
             "type": "string",
             "minLength": 1,
-            "description": "Optional raw base64 stdin payload."
+            "description": "Optional raw base64 stdin payload; NUL bytes are allowed (capped by json_max_bytes). Written in full, then stdin is closed (EOF)."
           }
         },
         "required": [
@@ -1398,6 +1496,21 @@
             "stdin",
             "stdin_base64"
           ]
+        },
+        "if": {
+          "required": [
+            "args"
+          ]
+        },
+        "then": {
+          "properties": {
+            "shell": {
+              "const": "direct"
+            }
+          },
+          "required": [
+            "shell"
+          ]
         }
       },
       "output_schema": {
@@ -1405,16 +1518,31 @@
         "properties": {
           "exit_code": {
             "type": "integer",
-            "description": "Process exit code. Non-zero exit codes report state=\"failed\" with OPS708 in result.error alongside exit_code in result.output."
+            "description": "Process exit code. Non-zero exit codes report state=\"failed\" with OPS708 in result.error alongside exit_code in result.output. On timeout the Node terminates the process tree and reports the resulting exit code, or -1 when unavailable."
           },
           "timed_out": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when the job was terminated by timeout_sec (reported with state=\"failed\" and result.error JOB504)."
           },
           "signal": {
-            "type": "string"
+            "type": "string",
+            "description": "POSIX: signal name (e.g. SIGTERM, SIGKILL) when the process was terminated by a signal; omitted otherwise. On Windows signal is an empty string \"\" and forced termination is reported in exit_code (e.g. 3221225786 = 0xC000013A)."
           },
           "truncated": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when the Node capped the captured stdout/stderr payload (operation-level output truncation). Independent of result.truncated (event delivery) and Server-side server_truncated."
+          },
+          "shell_used": {
+            "type": "string",
+            "enum": [
+              "sh",
+              "bash",
+              "cmd",
+              "powershell",
+              "pwsh",
+              "direct"
+            ],
+            "description": "Interpreter actually used; resolves shell=\"auto\" (cmd on Windows, sh on POSIX)."
           }
         },
         "required": [
@@ -1432,8 +1560,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "List a directory (max 2000 entries + truncated; optional raw_name_base64 / name_charset for non-UTF-8 names). OS access denial reports OPS715; a missing target reports OPS716.",
-      "summary_ja": "ディレクトリ一覧を取得する（最大 2000 件＋truncated、非 UTF-8 名は raw_name_base64 / name_charset を任意で付与）。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
+      "summary": "List a directory (max 2000 entries per page, ordered by raw name bytes ascending; truncated + next_cursor for paging, next_cursor REQUIRED when truncated is true). Optional raw_name_base64 / name_charset for non-UTF-8 names. An invalid cursor reports OPS718; OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "ディレクトリ一覧を取得する（1 ページ最大 2000 件、名前の生バイト昇順。ページングは truncated と next_cursor、truncated が true のとき next_cursor は必須）。非 UTF-8 名は任意で raw_name_base64 / name_charset を付与。不正な cursor は OPS718、OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1444,7 +1572,8 @@
             "properties": {
               "cursor": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "description": "Opaque continuation cursor from a previous page's next_cursor. Valid only for the same directory listing; an invalid, expired, or wrong-directory cursor fails with OPS718 UNSUPPORTED_PARAMETER."
               }
             }
           }
@@ -1461,11 +1590,11 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "description": "Entry name (display view; use raw_name_base64 for lossless non-UTF-8 names)."
+                  "description": "Entry name decoded to UTF-8 for display (lossy: invalid bytes become U+FFFD); use raw_name_base64 for exact bytes."
                 },
                 "raw_name_base64": {
                   "type": "string",
-                  "description": "Optional: unpadded base64url (RFC 4648 §5) of the original name bytes. Kept as raw_name_base64 for v0.1 compatibility.",
+                  "description": "Optional: unpadded base64url (RFC 4648 §5) of the exact original name bytes. Kept as raw_name_base64 for v0.1 compatibility. When name is valid UTF-8 it MAY still be present and then equals the base64url of those UTF-8 bytes.",
                   "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$",
                   "minLength": 1
                 },
@@ -1484,31 +1613,64 @@
                 },
                 "size": {
                   "type": "integer",
-                  "minimum": 0
+                  "minimum": 0,
+                  "description": "Size in bytes (present for kind=\"file\")."
                 },
                 "modified_at": {
                   "type": "string",
-                  "format": "date-time"
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$",
+                  "description": "Last modification time, RFC 3339 UTC (Z). At least second precision; fractional seconds optional."
                 }
               },
               "required": [
                 "name",
                 "kind"
               ]
-            }
+            },
+            "description": "Entries of this page (at most 2000), ordered by the raw name bytes ascending (unsigned byte-wise; equals code-point order for UTF-8 names)."
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when more than 2000 entries exist."
+            "description": "True when more entries exist beyond this page. When true, next_cursor MUST be present."
           },
           "next_cursor": {
-            "type": "string"
+            "type": "string",
+            "description": "Opaque continuation cursor for the next page: REQUIRED when truncated is true, and MUST be absent when truncated is false."
           }
         },
         "required": [
           "entries",
           "truncated"
-        ]
+        ],
+        "if": {
+          "properties": {
+            "truncated": {
+              "const": true
+            }
+          },
+          "required": [
+            "truncated"
+          ]
+        },
+        "then": {
+          "required": [
+            "next_cursor"
+          ],
+          "properties": {
+            "next_cursor": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "else": {
+          "not": {
+            "required": [
+              "next_cursor"
+            ]
+          }
+        }
       }
     },
     {
@@ -1521,8 +1683,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "Return metadata for a single file/directory entry (exists, kind, size, modified_at, sha256?). OS access denial reports OPS715; a missing target reports OPS716.",
-      "summary_ja": "単一ファイル／ディレクトリのメタデータ（exists・kind・size・modified_at・任意 sha256）を返す。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
+      "summary": "Return metadata for a single file/directory entry (exists, kind, size, modified_at, sha256?). sha256 is MUST for regular files and omitted for directories and other non-regular entries. OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "単一ファイル／ディレクトリのメタデータ（exists・kind・size・modified_at・任意 sha256）を返す。通常ファイルでは sha256 が必須、ディレクトリやその他の非通常エントリでは省略する。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "$ref": "#/$defs/path_ref"
       },
@@ -1550,7 +1712,8 @@
             "format": "date-time"
           },
           "sha256": {
-            "$ref": "#/$defs/sha256"
+            "$ref": "#/$defs/sha256",
+            "description": "Whole-file SHA-256 for regular files. MUST be present when kind=\"file\"; omitted for directories and other non-regular entries."
           }
         },
         "required": [
@@ -1568,8 +1731,8 @@
       "exclusive": null,
       "idempotent": true,
       "cancellable": true,
-      "summary": "Stream a file via /content; returns {size, sha256, charset?}. OS access denial reports OPS715; a missing target reports OPS716.",
-      "summary_ja": "/content でファイルをストリーム転送する。{size, sha256, charset?} を返す。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
+      "summary": "Stream a file (or a byte slice of it) via /content; returns whole-file {size, sha256} plus slice metadata {slice_offset, slice_size, eof, truncated?} and optional charset. offset/length/max_bytes select the slice; max_bytes truncates it (truncated=true) without error. A directory target reports OPS718; OS access denial reports OPS715; a missing target reports OPS716.",
+      "summary_ja": "/content でファイル（またはそのバイト範囲）をストリーム転送する。ファイル全体の {size, sha256} と、スライスのメタデータ {slice_offset, slice_size, eof, 任意で truncated} および任意の charset を返す。offset/length/max_bytes でスライスを選び、max_bytes を超える分はエラーにせず切り詰める（truncated=true）。ディレクトリは OPS718、OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1580,15 +1743,18 @@
             "properties": {
               "offset": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Byte offset where the slice starts (0-based, default 0). An offset at or beyond EOF yields an empty slice (slice_size 0, eof true)."
               },
               "length": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1,
+                "description": "Number of bytes to return starting at offset (default: to EOF). A length past EOF is clamped to EOF without error."
               },
               "max_bytes": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1,
+                "description": "Hard cap on the bytes returned by this job. When the slice (offset/length/EOF) is larger than max_bytes it is truncated to max_bytes bytes with truncated=true and eof=false (not an error). With both length and max_bytes present the slice size is min(length, max_bytes, bytes available)."
               },
               "content": {
                 "allOf": [
@@ -1603,7 +1769,7 @@
                     }
                   }
                 ],
-                "description": "Optional download payload descriptor (direction MUST be \"download\")."
+                "description": "Optional download payload descriptor (Server perspective: direction MUST be \"download\"). When present, /content carries exactly the returned slice: content.size and content.sha256 describe the transferred slice, NOT the whole file. When omitted, the Node returns metadata only and no /content transfer is made."
               }
             }
           }
@@ -1614,18 +1780,50 @@
         "properties": {
           "size": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Total size of the whole file in bytes (not the slice)."
           },
           "sha256": {
-            "$ref": "#/$defs/sha256"
+            "$ref": "#/$defs/sha256",
+            "description": "SHA-256 of the whole file (not the slice)."
           },
           "charset": {
-            "type": "string"
+            "type": "string",
+            "description": "Optional best-effort text charset of the file (BOM sniff or OS default); informational only, bytes are never altered."
+          },
+          "slice_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Byte offset of the returned slice within the file (0 when offset is omitted)."
+          },
+          "slice_size": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of bytes in the returned slice. Equals args.content.size when content is present."
+          },
+          "eof": {
+            "type": "boolean",
+            "description": "True when the slice reaches the end of the file."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the slice was cut short by max_bytes (eof is then false)."
+          },
+          "charset_source": {
+            "type": "string",
+            "enum": [
+              "detected",
+              "os_default"
+            ],
+            "description": "How charset was determined: detected (BOM/byte-pattern detection) or os_default (Node OS default charset)."
           }
         },
         "required": [
           "size",
-          "sha256"
+          "sha256",
+          "slice_offset",
+          "slice_size",
+          "eof"
         ]
       }
     },
@@ -1639,8 +1837,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": true,
-      "summary": "Stream a file via /content; optional if_match (412 DAT603 on mismatch) and charset_hint. OS access denial reports OPS715; an I/O failure reports DAT606.",
-      "summary_ja": "/content でファイルを書き込む。任意の if_match（不一致は 412 DAT603）と charset_hint に対応。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
+      "summary": "Stream a file via /content (the content descriptor is REQUIRED); optional if_match (412 DAT603 on mismatch or when the target does not exist) and charset_hint. Supplying if_match without if_mode implies if_mode=\"if_match\". OS access denial reports OPS715; an I/O failure reports DAT606.",
+      "summary_ja": "/content でファイルを書き込む（content 記述子は必須）。任意の if_match（不一致または対象が存在しない場合は 412 DAT603）と charset_hint に対応。if_mode を省略して if_match だけを渡した場合は if_mode=\"if_match\" として扱う。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1651,7 +1849,7 @@
             "properties": {
               "if_match": {
                 "$ref": "#/$defs/sha256",
-                "description": "Require the existing file's SHA-256 to equal this value; otherwise 412 DAT603."
+                "description": "Require the existing file's SHA-256 to equal this value; otherwise 412 DAT603. Supplying if_match without if_mode implies if_mode=\"if_match\". In if_match mode a non-existent target also fails with 412 DAT603."
               },
               "charset_hint": {
                 "type": "string",
@@ -1664,7 +1862,7 @@
                   "if_match",
                   "overwrite"
                 ],
-                "description": "create_only (default when if_match is omitted): fail with OPS714 if target exists (atomic O_CREAT|O_EXCL); if_match (explicit or implied when if_match is supplied without if_mode): require existing SHA-256 to match if_match (else 412 DAT603); overwrite: replace via same-filesystem 0600 temp file + fsync + atomic rename, cleaned up on failure/cancel."
+                "description": "create_only (default when both if_mode and if_match are omitted): fail with OPS714 if target exists (atomic O_CREAT|O_EXCL); if_match (explicit, or implied when if_match is supplied without if_mode): require existing SHA-256 to match if_match (else 412 DAT603; a non-existent target is also 412 DAT603); overwrite: replace via same-filesystem 0600 temp file + fsync + atomic rename, cleaned up on failure/cancel."
               },
               "content": {
                 "allOf": [
@@ -1679,7 +1877,7 @@
                     }
                   }
                 ],
-                "description": "Upload payload descriptor (direction MUST be \"upload\"; 0-byte files use size: 0 and sha256 of empty bytes)."
+                "description": "Upload payload descriptor — REQUIRED (Server perspective: direction MUST be \"upload\"; 0-byte files use size: 0 and sha256 of empty bytes)."
               }
             },
             "required": [
@@ -1757,8 +1955,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Create a directory (optional parents: true). Fails with OPS714 if already exists when parents is false. OS access denial reports OPS715; an I/O failure reports DAT606.",
-      "summary_ja": "ディレクトリを作成する（任意で parents: true）。parents が false で既存なら OPS714。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
+      "summary": "Create a directory (optional parents: true). parents: false (default) fails with OPS714 if it exists and OPS716 if the parent is missing; parents: true creates missing intermediate directories and succeeds with created=false when the directory already existed. A path component that exists as a file fails with OPS714. OS access denial reports OPS715; an I/O failure reports DAT606.",
+      "summary_ja": "ディレクトリを作成する（任意で parents: true）。parents: false（既定）は既存なら OPS714、親が無ければ OPS716。parents: true は不足する中間ディレクトリも作成し、既にディレクトリが存在すれば created=false で成功する。パス成分がファイルとして存在する場合は OPS714。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "allOf": [
           {
@@ -1779,7 +1977,8 @@
         "type": "object",
         "properties": {
           "created": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when this call created the target directory; false when it already existed (parents: true only)."
           }
         },
         "required": [
@@ -1797,16 +1996,18 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Atomically move or rename a file/directory within the Node (create_only | overwrite). OS access denial reports OPS715; a missing source reports OPS716; an I/O failure reports DAT606.",
-      "summary_ja": "Node 内でファイル／ディレクトリをアトミックに移動・リネームする（create_only | overwrite）。OS のアクセス拒否は OPS715、移動元が存在しない場合は OPS716、I/O 失敗は DAT606 で報告する。",
+      "summary": "Atomically move or rename a file/directory within the same mount (create_only default | overwrite). src missing -> OPS716; dst exists with create_only -> OPS714; overwrite replaces an existing file dst only (an existing directory dst is never replaced -> OPS714); a move across different mounts or volumes is rejected with OPS718; a dst inside src -> OPS701. Symlinks: the link itself is moved (the final component is not followed). OS access denial reports OPS715; an I/O failure reports DAT606.",
+      "summary_ja": "同一マウント内でファイル／ディレクトリをアトミックに移動・リネームする（既定 create_only | overwrite）。src が無ければ OPS716、create_only で dst が既存なら OPS714、overwrite が置き換えるのは既存ファイルの dst のみ（既存ディレクトリの dst は置き換えず OPS714）、マウント／ボリュームをまたぐ移動は OPS718、src の配下への移動は OPS701。symlink はリンク自体を移動する（最終成分は追従しない）。OS のアクセス拒否は OPS715、I/O 失敗は DAT606 で報告する。",
       "input_schema": {
         "type": "object",
         "properties": {
           "src": {
-            "$ref": "#/$defs/path_ref"
+            "$ref": "#/$defs/path_ref",
+            "description": "Source path. Missing source fails with OPS716 TARGET_NOT_FOUND."
           },
           "dst": {
-            "$ref": "#/$defs/path_ref"
+            "$ref": "#/$defs/path_ref",
+            "description": "Destination path on the same mount. A dst inside src fails with OPS701; a different mount or volume fails with OPS718."
           },
           "if_mode": {
             "type": "string",
@@ -1814,7 +2015,8 @@
               "create_only",
               "overwrite"
             ],
-            "default": "create_only"
+            "default": "create_only",
+            "description": "create_only (default): fail with OPS714 if dst exists. overwrite: atomically replace an existing file at dst; an existing directory at dst is never replaced (OPS714)."
           }
         },
         "required": [
@@ -1826,7 +2028,8 @@
         "type": "object",
         "properties": {
           "moved": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True on success."
           }
         },
         "required": [
@@ -1844,8 +2047,8 @@
       "exclusive": null,
       "idempotent": false,
       "cancellable": false,
-      "summary": "Delete a file or empty directory; refuses drive/mount/volume roots (OPS711) and non-empty directories (OPS710). OS access denial reports OPS715; a missing target reports OPS716.",
-      "summary_ja": "ファイルまたは空ディレクトリを削除する。ドライブ/マウント/ボリュームルート（OPS711）や空でないディレクトリ（OPS710）は拒否する。OS のアクセス拒否は OPS715、対象が存在しない場合は OPS716 で報告する。",
+      "summary": "Delete a file, a symlink (the link itself, not its target), or an empty directory; refuses drive/mount/volume roots (OPS711) and non-empty directories (OPS710); a missing target is OPS716 (deleted=false is never returned). OS access denial reports OPS715.",
+      "summary_ja": "ファイル、symlink（リンク自体でありリンク先ではない）、または空ディレクトリを削除する。ドライブ/マウント/ボリュームルート（OPS711）や空でないディレクトリ（OPS710）は拒否する。対象が存在しない場合は OPS716（deleted=false は返さない）。OS のアクセス拒否は OPS715 で報告する。",
       "input_schema": {
         "$ref": "#/$defs/path_ref"
       },
@@ -1853,7 +2056,8 @@
         "type": "object",
         "properties": {
           "deleted": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Always true on success; a missing target is reported as OPS716 TARGET_NOT_FOUND instead of deleted=false."
           }
         },
         "required": [
@@ -3048,7 +3252,8 @@
         "type": "object",
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "The generated text. When streamed via model_delta events it equals the concatenation of all delta values in seq order."
           },
           "finish_reason": {
             "type": "string",
