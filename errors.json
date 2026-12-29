@@ -410,8 +410,8 @@
       "scope": "both",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when an operation is absent from the node manifest, platform-unsupported, or disabled by disabled[]. Also returned when actor.overlay:true is sent to a Node that has not declared features[\"std.input.overlay\"]=true (overlay-less environment), and for a system_action that is not supported on the Node's platform.",
-      "description_ja": "manifest に含まれない操作、OS・ハードウェア非対応の操作、または disabled[] で無効化された操作時に返されます。 actor.overlay:true が features[\"std.input.overlay\"]=true を宣言していない Node（オーバーレイ非対応環境）に送られた場合や、Node のプラットフォームで未対応の system_action でも返されます。"
+      "description_en": "Returned when an operation is absent from the node manifest or platform-unsupported. Also returned when actor.overlay:true is sent to a Node that has not declared features[\"std.input.overlay\"]=true (overlay-less environment), and for a system_action that is not supported on the Node's platform.",
+      "description_ja": "manifest に含まれない操作、または OS・ハードウェア非対応の操作時に返されます。 actor.overlay:true が features[\"std.input.overlay\"]=true を宣言していない Node（オーバーレイ非対応環境）に送られた場合や、Node のプラットフォームで未対応の system_action でも返されます。"
     },
     {
       "code": "SYS801",
@@ -570,8 +570,8 @@
       "scope": "result",
       "retryable": false,
       "deprecated": false,
-      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, system_action=\"lock_screen\", capture_mode=\"wgc\" on Linux, if_mode=\"if_match\" on a mount with supports_if_match=false, a mime_type outside the mount's allowed_mime, std.fs.read on a directory, an invalid or expired std.fs.list cursor, or a std.fs.move across different mounts/volumes). Distinct from OPS709, which is for an absent, platform-unsupported, or disabled operation. Also returned for an unsupported capture_mode value, an unsupported explicit screenshot format (e.g. format=\"webp\" without a WebP encoder), or force:true with a std.desktop.window action other than close.",
-      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、system_action=\"lock_screen\"、Linux での capture_mode=\"wgc\"、supports_if_match=false のマウントでの if_mode=\"if_match\"、マウントの allowed_mime 外の mime_type、ディレクトリへの std.fs.read、不正または期限切れの std.fs.list cursor、マウント／ボリュームをまたぐ std.fs.move）。操作自体が無い・OS 非対応・無効な OPS709 とは区別します。 未対応の capture_mode 値、未対応の明示的スクリーンショット形式（例: WebP エンコーダの無い format=\"webp\"）、close 以外の std.desktop.window アクションでの force:true でも返されます。"
+      "description_en": "Returned when a parameter value is valid per the schema but is not supported on this Node or OS (e.g., format=\"webp\", a pinch action, capture_mode=\"wgc\" on Linux, if_mode=\"if_match\" on a mount with supports_if_match=false, a mime_type outside the mount's allowed_mime, std.fs.read on a directory, an invalid or expired std.fs.list cursor, or a std.fs.move across different mounts/volumes). Distinct from OPS709, which is for an absent or platform-unsupported operation. Also returned for an unsupported capture_mode value or an unsupported explicit screenshot format (e.g. format=\"webp\" without a WebP encoder).",
+      "description_ja": "スキーマ上は有効なパラメータ値でも、この Node や OS では対応していない場合に返されます（例: format=\"webp\"、pinch アクション、Linux での capture_mode=\"wgc\"、supports_if_match=false のマウントでの if_mode=\"if_match\"、マウントの allowed_mime 外の mime_type、ディレクトリへの std.fs.read、不正または期限切れの std.fs.list cursor、マウント／ボリュームをまたぐ std.fs.move）。操作自体が無い・OS 非対応の OPS709 とは区別します。 未対応の capture_mode 値、未対応の明示的スクリーンショット形式（例: WebP エンコーダの無い format=\"webp\"）でも返されます。"
     },
     {
       "code": "OPS719",
