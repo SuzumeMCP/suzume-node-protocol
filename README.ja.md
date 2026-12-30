@@ -2,8 +2,17 @@
   <img src="https://raw.githubusercontent.com/SuzumeMCP/.github/main/assets/suzumemcp-banner.png" width="100%" alt="SuzumeMCP" />
 </p>
 
-<h1 align="center">Suzume Node Protocol</h1>
+# Suzume Node Protocol
+
 <p align="center"><b>📜 SuzumeMCP 公式 Node ⇔ Server プロトコル仕様書＆機械可読スキーマバンドル</b></p>
+
+<p align="center">
+  <a href="https://suzumemcp.dttjp.com">🌐 公式サイト</a> ・
+  <a href="https://github.com/SuzumeMCP">♡ GitHub Organization</a> ・
+  <a href="https://github.com/SuzumeMCP/suzumemcp/releases">🎁 Releases</a> ・
+  <a href="https://github.com/SuzumeMCP/nodes">🧩 Nodes</a> ・
+  <a href="https://github.com/SuzumeMCP/consoles">🖥️ Consoles</a>
+</p>
 
 <p align="center">
   <a href="README.md">English</a> ・ <b>日本語</b>
@@ -32,7 +41,7 @@
 
 - 🔒 同一 major の minor 更新は**後方互換**（機能追加・非推奨化を記録し、非推奨機能は生かしたまま）。
 - 💥 破壊的変更は**新しい major**（例: `/node/v1`）で行います。patch は誤字・明確化・翻訳・緊急セキュリティ停止のみで、ワイヤー互換を変えません。
-- 🧪 プレリリース／開発ビルド（`0.1-alpha.1`、`0.1-draft`、`/node/unstable`、`experimental_features`）は明確に区別し、非互換変更がありえます。
+- 🧪 不安定・実験的な面（`/node/unstable`、`experimental_features`、`dev.*` 操作）は安定版 `v0.2.0` と明確に区別し、非互換変更がありえます。
 - 🛠️ `suzume-node` / `suzume-server` のソフトウェア版数はプロトコル版数と**独立**。1 つのバイナリが複数 major を同時にサービスできます。
 
 ## 🧭 仕様書・スキーマファイル
@@ -51,22 +60,48 @@
 - 🤖 **自動追従の範囲**: 同一 major 内の非破壊 minor/patch と `disabled[]` キルスイッチ更新のみ。**major の自動跨ぎは禁止**、プレリリース／ドラフトも自動追従禁止です。
 - 📡 外部変更の広告は 2 箇所だけ: 接続前は `GET /.well-known/suzume-node`（`protocol_versions[]`・`transports[]`・`sig_algs[]`・`e2ee_suites[]`・`experimental_features{}`・`disabled[]`・`security_advisories[]`・`signed_bundle`）、接続後は `heartbeat` のフラグ（`security_reload: true` / `protocol_reload: true`）。署名なしの discovery は `signed_bundle` が指す Ed25519 署名済みリリースバンドルで裏付けます。
 
-## 🔗 関連リンク
+## 🔗 関連リポジトリ
 
-- 🏠 総合案内・仕様: <https://github.com/SuzumeMCP/suzumemcp>
-- 📚 確定アーキテクチャ仕様: <https://github.com/SuzumeMCP/suzumemcp/blob/main/docs/architecture.md>
-- 💎 コアエンジン: <https://github.com/SuzumeMCP/core>
-- 🫧 WebUI クライアント: <https://github.com/SuzumeMCP/web>
-- 🧸 プラグインレジストリ: <https://github.com/SuzumeMCP/plugins>
+- 🏠 総括・総合案内: [`SuzumeMCP/suzumemcp`](https://github.com/SuzumeMCP/suzumemcp)
+- 🖥️ Server: [`SuzumeMCP/server`](https://github.com/SuzumeMCP/server) ・ [`server/docs/`](https://github.com/SuzumeMCP/server/tree/main/docs)
+- 🧩 Nodes カタログ: [`SuzumeMCP/nodes`](https://github.com/SuzumeMCP/nodes)
+- 🎛️ コンソール: [`SuzumeMCP/consoles`](https://github.com/SuzumeMCP/consoles)
 - 🌐 公式サイト: <https://suzumemcp.dttjp.com>
 - 🎁 Releases: <https://github.com/SuzumeMCP/suzumemcp/releases>
+---
 
-## 🤝 コントリビューション
+## 🐦 SuzumeMCP について
 
-- [コントリビューションガイド](https://github.com/SuzumeMCP/.github/blob/main/CONTRIBUTING.md)
-- [サポート](https://github.com/SuzumeMCP/.github/blob/main/SUPPORT.md)
-- [セキュリティポリシー](https://github.com/SuzumeMCP/.github/blob/main/SECURITY.md)（脆弱性は Issue ではなく非公開で報告）
-- [行動規範](https://github.com/SuzumeMCP/.github/blob/main/CODE_OF_CONDUCT.md)
+**SuzumeMCP** は、*MCP を、どの端末からでも。* を掲げるオープンソース・セルフホストの MCP（Model Context Protocol）エコシステムです。1 つの **Server**、外向き接続だけで動く **Suzume Node Protocol**（`v0.2.0`）、管理用の **コンソール**、あらゆる端末やサービスを安全に Server へつなぐ **Nodes** で構成されます。
+
+### 🏠 リポジトリ
+
+| リポジトリ | 役割 |
+| :--- | :--- |
+| [`SuzumeMCP/.github`](https://github.com/SuzumeMCP/.github) | Organization プロフィールと全リポジトリ共通のコミュニティファイル（Issue / PR テンプレート・セキュリティポリシー・コントリビューションガイド） |
+| [`SuzumeMCP/server`](https://github.com/SuzumeMCP/server) | SuzumeMCP Server — Go 製エンジン、4 Profile（MCP / Admin / API / Board）、`docs/` の正本仕様 |
+| [`SuzumeMCP/suzume-node-protocol`](https://github.com/SuzumeMCP/suzume-node-protocol) | Suzume Node Protocol 公式仕様書・機械可読スキーマバンドル（`v0.2.0`） |
+| [`SuzumeMCP/nodes`](https://github.com/SuzumeMCP/nodes) | 公式＆コミュニティ Nodes のカタログレジストリ（`registry.json`） |
+| [`SuzumeMCP/consoles`](https://github.com/SuzumeMCP/consoles) | 管理コンソールのカタログ — `console-web` と `console-cli` をまとめて紹介 |
+| [`SuzumeMCP/console-web`](https://github.com/SuzumeMCP/console-web) | 管理者 WebUI / PWA（Admin Profile） |
+| [`SuzumeMCP/console-cli`](https://github.com/SuzumeMCP/console-cli) | `suzumectl` — GUI 依存ゼロの管理者 CLI、クロスコンパイルで全 OS 対応 |
+| [`SuzumeMCP/suzumemcp`](https://github.com/SuzumeMCP/suzumemcp) | 総合案内・アーキテクチャ仕様・API の Single Source of Truth・統合 Stable / PreRelease リリースの umbrella リポジトリ |
+| [`SuzumeMCP/suzumemcp.github.io`](https://github.com/SuzumeMCP/suzumemcp.github.io) | ランディングページ・ドキュメントサイト・自動更新 JSON（`/update/stable.json`, `/update/prerelease.json`） |
+| [`SuzumeMCP/apt`](https://github.com/SuzumeMCP/apt) | Debian / Ubuntu 向け APT リポジトリのメタデータ＆公開鍵（`/apt/`） |
+| [`SuzumeMCP/rpm`](https://github.com/SuzumeMCP/rpm) | Fedora / RHEL 向け DNF/RPM リポジトリのメタデータ＆公開鍵（`/rpm/`） |
+
+### 🌐 配信・ドキュメント
+
+- 公式サイト: <https://suzumemcp.dttjp.com> ・ Organization: <https://github.com/SuzumeMCP>
+- Releases: <https://github.com/SuzumeMCP/suzumemcp/releases>
+- 自動更新 JSON: `https://suzumemcp.dttjp.com/update/stable.json` / `https://suzumemcp.dttjp.com/update/prerelease.json`
+- パッケージリポジトリ: `https://suzumemcp.dttjp.com/apt/`（APT）・`https://suzumemcp.dttjp.com/rpm/`（DNF/RPM）
+- 共通規約: [`REPOSITORY_LAYOUT.md`](https://github.com/SuzumeMCP/.github/blob/main/docs/REPOSITORY_LAYOUT.md) ・ [`CONVENTIONS.md`](https://github.com/SuzumeMCP/.github/blob/main/docs/CONVENTIONS.md)
+
+### 🤝 コントリビューション
+
+- [コントリビューションガイド](https://github.com/SuzumeMCP/.github/blob/main/CONTRIBUTING.md)（Apache License 2.0 ＋ DCO 署名）
+- [サポート](https://github.com/SuzumeMCP/.github/blob/main/SUPPORT.md) ・ [セキュリティポリシー](https://github.com/SuzumeMCP/.github/blob/main/SECURITY.md) ・ [行動規範](https://github.com/SuzumeMCP/.github/blob/main/CODE_OF_CONDUCT.md)
 
 ## 🐤 セルフホスト専用
 
