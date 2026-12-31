@@ -3,9 +3,9 @@ contact_links:
   - name: Implementation bug — DTT-JP/mcphub
     url: https://github.com/DTT-JP/mcphub/issues/new/choose
     about: Report Server/Node implementation bugs in mcphub here, not in the protocol specification repository.
-  - name: Implementation bug — SuzumeMCP/core
-    url: https://github.com/SuzumeMCP/core/issues/new/choose
-    about: Report bugs in the SuzumeMCP core engine or other implementation repositories.
+  - name: Implementation bug — SuzumeMCP/server
+    url: https://github.com/SuzumeMCP/server/issues/new/choose
+    about: Report bugs in the SuzumeMCP Server engine or other implementation repositories.
   - name: Questions and general discussion
     url: https://github.com/SuzumeMCP/.github/discussions
     about: Ask usage questions or discuss ideas about SuzumeMCP and the protocol.
